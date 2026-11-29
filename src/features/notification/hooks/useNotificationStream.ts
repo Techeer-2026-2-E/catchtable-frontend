@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import type { NotificationMessage, NotificationType } from '@/entities'
+import { createSeenIds } from '@/shared/lib'
 import { notificationApi } from '../api/notificationApi'
 import { useLiveNotificationStore } from '../store/liveNotificationStore'
 
@@ -13,6 +14,9 @@ const EVENT_TYPES: NotificationType[] = [
   'WAITING_CANCELED',
   'WAITING_POSITION_CHANGED',
 ]
+
+/** 이번 접속에서 처리한 이벤트 id — 재연결이나 화면 재마운트에도 유지 */
+const handledEvents = createSeenIds()
 
 /**
  * 실시간 알림(SSE) 구독 — 로그인한 동안 한 번만 연결
@@ -31,6 +35,8 @@ export function useNotificationStream(
     const handle = (event: Event) => {
       try {
         const message = JSON.parse((event as MessageEvent<string>).data) as NotificationMessage
+        // 서버가 같은 알림을 같은 eventId 로 한 번 더 보낼 수 있어 이미 처리한 건 무시 (토스트, 목록, 화면 갱신 모두)
+        if (message.eventId && !handledEvents.add(message.eventId)) return
         useLiveNotificationStore.getState().push(message)
         onMessage?.(message)
       } catch {

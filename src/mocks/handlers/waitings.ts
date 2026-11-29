@@ -48,7 +48,31 @@ interface ReceiptRow {
   waitingId?: number
   cancelOutcome?: WaitingReceipt['cancelOutcome']
 }
-const receipts = new Map<string, ReceiptRow>()
+/** 앱을 다시 열었을 때 대기표 복구를 확인할 수 있게 목 대기표도 브라우저에 보관 */
+const RECEIPTS_KEY = 'catchtable-mock-receipts-v1'
+const loadReceipts = () => {
+  try {
+    return new Map<string, ReceiptRow>(JSON.parse(localStorage.getItem(RECEIPTS_KEY) ?? '[]'))
+  } catch {
+    return new Map<string, ReceiptRow>()
+  }
+}
+const receipts = loadReceipts()
+const saveReceipts = () => {
+  try {
+    localStorage.setItem(RECEIPTS_KEY, JSON.stringify([...receipts.entries()]))
+  } catch {
+    // 보관 실패해도 이번 접속은 동작
+  }
+}
+
+/*
+ * 접수 몰림(429) 확인용 — 6명 이상 신청은 키마다 첫 요청을 한 번 막는다
+ * 화면이 Retry-After 뒤 같은 키로 다시 보내면 접수된다
+ */
+const INTAKE_FULL_PARTY = 6
+const INTAKE_FULL_RETRY_AFTER_SEC = 3
+const throttledKeys = new Set<string>()
 
 const validKey = (key: string | null): key is string => !!key && key.length <= 128 && /^[\x21-\x7e]+$/.test(key)
 
@@ -78,6 +102,7 @@ function receiptResponse(r: ReceiptRow, status: number) {
   const view = viewOf(r)
   const headers: Record<string, string> = { 'Cache-Control': 'no-store', Location: `/api/user/waitings/receipts/${r.receiptId}` }
   if (['PENDING', 'PROCESSING', 'CANCEL_REQUESTED'].includes(r.status)) headers['Retry-After'] = String(RETRY_AFTER_SEC)
+  saveReceipts()
   return saved(HttpResponse.json(view, { status, headers }))
 }
 
@@ -95,6 +120,13 @@ function advance(r: ReceiptRow) {
 
 function submitReceipt(memberId: number, storeId: number, partyCount: number, key: string | null) {
   if (!validKey(key)) return badRequest('Idempotency-Key 가 필요합니다.')
+  if (partyCount >= INTAKE_FULL_PARTY && !throttledKeys.has(key)) {
+    throttledKeys.add(key)
+    return HttpResponse.json(
+      { code: 'WAITING_INTAKE_FULL', message: '지금은 웨이팅 접수가 몰려 잠시 후 다시 시도해 주세요.' },
+      { status: 429, headers: { 'Retry-After': String(INTAKE_FULL_RETRY_AFTER_SEC) } },
+    )
+  }
   const replay = [...receipts.values()].find((r) => r.memberId === memberId && r.key === key)
   if (replay) {
     if (replay.storeId !== storeId || replay.partyCount !== partyCount) {

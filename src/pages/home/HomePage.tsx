@@ -1,15 +1,16 @@
-import type { ReactNode } from 'react'
-import { Bell, ChevronRight, Search } from 'lucide-react'
-import { Link } from 'react-router'
+import { useEffect, type ReactNode } from 'react'
+import { Bell, ChevronRight, Search, Ticket } from 'lucide-react'
+import { Link, useNavigate } from 'react-router'
 import { getCategoryPhoto, STORE_CATEGORY_LABEL, StoreCard, type Category, type LatLng, type Store, type StoreCategory } from '@/entities'
 import { useAuthStore } from '@/features/auth'
 import { useHasUnreadNotification } from '@/features/notification'
+import { usePendingWaitingReceipts } from '@/features/waiting'
 import { DEFAULT_CENTER, formatDistance, useNearbyStores, usePopularNearbyStores } from '@/features/store-map'
 import { useCategories, useStoreSearch } from '@/features/store-search'
 import { paths, ROUTES } from '@/shared/config'
 import { dayjs } from '@/shared/lib/dayjs'
 import { useGeolocation } from '@/shared/lib/useGeolocation'
-import { Button, Divider, EmptyState, ErrorState, ListSkeleton, Logo, Page, ShelfSkeleton, Skeleton } from '@/shared/ui'
+import { Button, Divider, EmptyState, ErrorState, ListSkeleton, Logo, Page, ShelfSkeleton, Skeleton, toast } from '@/shared/ui'
 import styles from './HomePage.module.css'
 import { BannerCarousel, CategoryBest, CategoryGrid, RegionSection, type Banner, type Region } from './HomeSections'
 
@@ -79,6 +80,7 @@ export function HomePage() {
         </Link>
       </header>
 
+      {isCustomer && <PendingReceipts />}
       <BannerCarousel banners={banners} />
       <CategoryGrid categories={categories} />
 
@@ -146,6 +148,50 @@ export function HomePage() {
  * 내 주변 매장 — 내 위치 반경(백엔드 store.nearby.radius-meters, 기본 1km) 가까운 순
  * 위치 권한이 없으면 강남역 기준으로 보여주고 설명에서 알려줌
  */
+/** 앱을 열 때 한 번만 대기표 화면으로 돌려보낸다 (뒤로 와서 홈을 보면 아래 카드로 대신 안내) */
+let receiptRestoreChecked = false
+
+/**
+ * 번호 발급 중인 대기표 — 이 기기에 보관한 것 (대기표 목록 API 가 없음)
+ * 앱을 다시 열면 대기표 화면으로 이동하고, 홈에는 카드로 남겨 둔다. 번호가 나오면 토스트로 알리고 카드를 내린다
+ */
+function PendingReceipts() {
+  const navigate = useNavigate()
+  const memberId = useAuthStore((s) => s.member?.id)
+  const pending = usePendingWaitingReceipts(memberId, (saved, receipt) =>
+    toast(`${saved.storeName ?? '웨이팅'} 대기번호 ${receipt.waitNumber}번이 나왔어요`),
+  )
+  const first = pending[0]?.saved.receiptId
+
+  useEffect(() => {
+    if (receiptRestoreChecked || memberId == null) return
+    receiptRestoreChecked = true
+    if (first) navigate(paths.waitingReceipt(first))
+  }, [first, memberId, navigate])
+
+  if (pending.length === 0) return null
+  return (
+    <ul className={styles.receipts} aria-label="번호 발급 중인 웨이팅">
+      {pending.map(({ saved, receipt }) => (
+        <li key={saved.receiptId}>
+          <Link to={paths.waitingReceipt(saved.receiptId)} className={styles.receipt}>
+            <span className={styles.receiptIcon} aria-hidden>
+              <Ticket />
+            </span>
+            <span className={styles.receiptBody}>
+              <span className="t-body-14-strong">{saved.storeName ?? '웨이팅'} 번호 발급 중</span>
+              <span className="t-caption-13 text-tertiary">
+                {receipt ? `접수 ${receipt.intakeSequence}번째, ${receipt.partyCount}명` : '접수 상태를 확인하고 있어요'}
+              </span>
+            </span>
+            <ChevronRight aria-hidden className={styles.receiptChevron} />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 function NearbyShelf({ geo, origin }: { geo: ReturnType<typeof useGeolocation>; origin: LatLng | null }) {
   const settled = geo.status !== 'idle' && geo.status !== 'pending'
   const { data, isPending, isError, refetch } = useNearbyStores(origin, NEARBY_SIZE)
