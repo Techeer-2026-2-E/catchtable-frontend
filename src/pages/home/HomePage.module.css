@@ -260,3 +260,46 @@
   height: 1rem;
   color: var(--color-icon-subtle);
 }
+
+/* 번호 발급 중인 대기표 — 검색 줄 아래 (앱을 다시 열었을 때 이어 보기) */
+.receipts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--page-gutter) var(--space-12);
+}
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-12);
+  background: var(--color-bg-surface);
+}
+.receiptIcon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-default);
+}
+.receiptIcon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.receiptBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.receiptChevron {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--color-icon-default);
+}

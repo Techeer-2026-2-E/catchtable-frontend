@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
+import { isAxiosError } from 'axios'
 import { useNavigate, useParams } from 'react-router'
 import { UNFINISHED_RECEIPT_STATUSES, type WaitingReceiptStatus } from '@/entities'
 import { useAuthStore } from '@/features/auth'
 import { useStoreDetail } from '@/features/store-detail'
 import { useWaitingReceipt, useWithdrawWaitingReceipt } from '@/features/waiting'
 import { paths, ROUTES } from '@/shared/config'
-import { getErrorCode, getErrorMessage, waitingIntakeKeyStorage } from '@/shared/lib'
+import { getErrorCode, getErrorMessage, waitingIntakeKeyStorage, waitingReceiptStorage } from '@/shared/lib'
 import { dayjs } from '@/shared/lib/dayjs'
 import { Button, DetailSkeleton, Dialog, ErrorState, Page, Ticket, toast, TopBar } from '@/shared/ui'
 import styles from './WaitingReceiptPage.module.css'
@@ -36,24 +37,38 @@ export function WaitingReceiptPage() {
   const { receiptId } = useParams<{ receiptId: string }>()
   const navigate = useNavigate()
   const memberId = useAuthStore((s) => s.member?.id)
-  const { data, isPending, isError, refetch } = useWaitingReceipt(receiptId)
+  const { data, isPending, isError, error, refetch } = useWaitingReceipt(receiptId)
   const withdraw = useWithdrawWaitingReceipt(receiptId ?? '')
   const receipt = data?.receipt
   const { data: store } = useStoreDetail(receipt?.storeId ?? NaN)
   const [cancelOpen, setCancelOpen] = useState(false)
 
   // 번호가 나오면 웨이팅 화면으로, 결과가 확정되면 다음 신청은 새 키로
+  // 진행 중이면 앱을 다시 열었을 때 돌아올 수 있게 보관, 끝나면 보관함에서 지움
   const status = receipt?.status
   useEffect(() => {
-    if (!receipt || UNFINISHED_RECEIPT_STATUSES.includes(receipt.status)) return
-    if (memberId != null) waitingIntakeKeyStorage.clear(memberId, receipt.storeId)
+    if (!receipt) return
+    if (UNFINISHED_RECEIPT_STATUSES.includes(receipt.status)) {
+      if (memberId != null) waitingReceiptStorage.save(memberId, { receiptId: receipt.receiptId, storeId: receipt.storeId, storeName: store?.name })
+      return
+    }
+    if (memberId != null) {
+      waitingIntakeKeyStorage.clear(memberId, receipt.storeId)
+      waitingReceiptStorage.remove(memberId, receipt.receiptId)
+    }
     if (receipt.status === 'REGISTERED' && receipt.waitingId != null) {
       toast(`대기번호 ${receipt.waitNumber}번, 앞에 ${receipt.teamsAhead ?? 0}팀`)
       navigate(paths.waiting(receipt.waitingId), { replace: true })
     }
     // receipt 객체는 조회마다 새로 만들어져 상태가 바뀔 때만 실행
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status, memberId, navigate])
+  }, [status, memberId, navigate, store?.name])
+
+  // 없는 대기표(404)는 보관함에서도 지움
+  const notFound = isAxiosError(error) && error.response?.status === 404
+  useEffect(() => {
+    if (notFound && memberId != null && receiptId) waitingReceiptStorage.remove(memberId, receiptId)
+  }, [notFound, memberId, receiptId])
 
   if (isPending || isError || !receipt) {
     return (
