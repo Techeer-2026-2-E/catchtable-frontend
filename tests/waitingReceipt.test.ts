@@ -56,6 +56,14 @@ describe('웨이팅 대기표 (목)', () => {
     expect((await apply('key-2', 3))?.status).toBe(409)
   })
 
+  it('6명 이상은 키마다 첫 요청이 429 (Retry-After), 같은 키로 다시 보내면 통과', async () => {
+    const full = await apply('key-full', 6)
+    expect(full?.status).toBe(429)
+    expect(full?.headers.get('Retry-After')).toBe('3')
+    // 앞선 테스트의 진행 중 신청이 남아 있으면 200 이나 409 가 올 수 있어 막힘이 풀렸는지만 본다
+    expect((await apply('key-full', 6))?.status).not.toBe(429)
+  })
+
   it('번호 발급 전에는 철회 200, 발급 중이면 취소 요청 202', async () => {
     const a = await json(await apply('key-3'))
     const withdrawn = await call('DELETE', `/user/waitings/receipts/${a.receiptId}`)

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BellOff, BellRing, CalendarCheck, CalendarClock, CalendarX, TimerOff, UserX, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { NOTIFICATION_TITLE, type InboxNotification, type InboxNotificationType } from '@/entities'
@@ -6,7 +6,7 @@ import { useDeleteNotification, useMarkNotificationsRead, useNotificationInbox }
 import { paths } from '@/shared/config'
 import { cn } from '@/shared/lib/cn'
 import { dayjs } from '@/shared/lib/dayjs'
-import { Button, EmptyState, ErrorState, ListSkeleton, Page, TopBar, toast } from '@/shared/ui'
+import { EmptyState, ErrorState, ListSkeleton, Page, TopBar, toast } from '@/shared/ui'
 import styles from './NotificationsPage.module.css'
 
 const ICON: Record<InboxNotificationType, ReactNode> = {
@@ -39,11 +39,26 @@ export function NotificationsPage() {
   const unseen = items.filter((n) => !n.read && !freshIds.has(n.id))
   if (unseen.length > 0) setFreshIds((prev) => new Set([...prev, ...unseen.map((n) => n.id)]))
 
-  // 안 읽은 알림이 보이면 그중 가장 최신 것까지 읽음 처리 (머무는 동안 새 알림이 오면 다시)
-  const newestUnread = items.reduce<number | null>((max, n) => (!n.read && (max == null || n.id > max) ? n.id : max), null)
+  // 안 읽은 알림이 있으면 화면 맨 위(가장 최근) 알림 id 를 보내 그 이전 알림까지 한 번에 읽음 처리
+  // 머무는 동안 새 알림이 오면 맨 위가 바뀌어 다시 보낸다
+  const topId = items[0]?.id ?? null
+  const hasUnreadItem = items.some((n) => !n.read)
   useEffect(() => {
-    if (newestUnread != null) markRead(newestUnread)
-  }, [newestUnread, markRead])
+    if (topId != null && hasUnreadItem) markRead(topId)
+  }, [topId, hasUnreadItem, markRead])
+
+  // 목록 끝이 보이면 다음 20개 (lastId = nextLastId)
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = inbox
+  const endRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const el = endRef.current
+    if (!el || !hasNextPage || typeof IntersectionObserver === 'undefined') return
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) fetchNextPage()
+    }, { rootMargin: '200px' })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, items.length])
 
   const fresh = items.filter((n) => !n.read || freshIds.has(n.id))
   const old = items.filter((n) => n.read && !freshIds.has(n.id))
@@ -100,10 +115,11 @@ export function NotificationsPage() {
               <ul className={styles.list}>{old.map((n) => renderItem(n, false))}</ul>
             </section>
           )}
-          {inbox.hasNextPage && (
-            <Button variant="outline" fullWidth disabled={inbox.isFetchingNextPage} onClick={() => inbox.fetchNextPage()}>
-              {inbox.isFetchingNextPage ? '불러오는 중' : '더 보기'}
-            </Button>
+          <div ref={endRef} aria-hidden />
+          {inbox.isFetchNextPageError ? (
+            <ErrorState message="알림을 더 불러오지 못했어요" onRetry={() => fetchNextPage()} />
+          ) : (
+            isFetchingNextPage && <ListSkeleton rows={2} thumb="small" variant="card" label="알림을 더 불러오는 중" />
           )}
           <p className={cn('t-caption-12 text-tertiary', styles.foot)}>알림은 자동으로 지워지지 않아요. 필요 없는 알림은 X 를 눌러 지워 주세요</p>
         </div>
