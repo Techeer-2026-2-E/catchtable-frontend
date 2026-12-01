@@ -4,13 +4,16 @@ import { isAxiosError } from 'axios'
 import type { Payment } from '@/entities'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useConfirmPayment } from '@/features/payment'
-import { reservationKeys } from '@/features/reservation'
+import { reservationApi, reservationKeys } from '@/features/reservation'
 import { paths, ROUTES } from '@/shared/config'
 import { getErrorCode, getErrorMessage } from '@/shared/lib'
 import { Banner, Button, LoadingState, Page, TopBar } from '@/shared/ui'
 import styles from './PaymentResult.module.css'
 
-type Result = { kind: 'pending' } | { kind: 'unknown'; paymentId?: number } | { kind: 'failed'; message: string; code?: string }
+type Result =
+  | { kind: 'pending' }
+  | { kind: 'unknown'; paymentId?: number }
+  | { kind: 'failed'; message: string; code?: string; expiredStoreId?: number }
 
 // 결제가 일어났을 수 있는 오류 — 실패로 단정하지 않고 결과를 확인하게 한다
 const UNKNOWN_RESULT_CODES = ['PAYMENT_RECONCILIATION_REQUIRED', 'PAYMENT_STATUS_CHECK_REQUIRED']
@@ -66,10 +69,16 @@ export function PaymentSuccessPage() {
         setResult({ kind: 'unknown' })
       } else {
         queryClient.invalidateQueries({ queryKey: reservationKeys.all })
-        setResult({ kind: 'failed', code, message: getErrorMessage(e, '결제를 승인하지 못했어요.') })
+        // 결제 가능 시간이 지난 선점은 서버가 승인 전에 거절하고 자리를 반환한다
+        const hold = holdId && code === 'INVALID_PAYMENT_STATUS' ? await reservationApi.getHold(Number(holdId)).catch(() => null) : null
+        if (hold?.status === 'EXPIRED') {
+          setResult({ kind: 'failed', code, expiredStoreId: hold.storeId, message: '결제 가능 시간이 지나 자리가 반환되었어요. 다시 예약해주세요.' })
+        } else {
+          setResult({ kind: 'failed', code, message: getErrorMessage(e, '결제를 승인하지 못했어요.') })
+        }
       }
     }
-  }, [paymentKey, orderId, amount, mutateAsync, applyPayment, queryClient])
+  }, [paymentKey, orderId, amount, holdId, mutateAsync, applyPayment, queryClient])
 
   useEffect(() => {
     if (started.current) return
@@ -109,12 +118,19 @@ export function PaymentSuccessPage() {
     )
   }
 
+  const expiredStoreId = result.expiredStoreId
   return (
     <Page
       bottom={
-        <Button fullWidth onClick={() => navigate(holdId ? paths.paymentCheckout(holdId) : ROUTES.HOME, { replace: true })}>
-          {holdId ? '결제 화면으로' : '홈으로'}
-        </Button>
+        expiredStoreId ? (
+          <Button fullWidth onClick={() => navigate(paths.storeDetail(expiredStoreId), { replace: true })}>
+            다시 예약하기
+          </Button>
+        ) : (
+          <Button fullWidth onClick={() => navigate(holdId ? paths.paymentCheckout(holdId) : ROUTES.HOME, { replace: true })}>
+            {holdId ? '결제 화면으로' : '홈으로'}
+          </Button>
+        )
       }
     >
       <TopBar title="결제 확인" leading="none" />
