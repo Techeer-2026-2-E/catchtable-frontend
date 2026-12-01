@@ -438,6 +438,7 @@ export const toWaitingTermination = (w: WaitingRow): WaitingTermination => ({
 /** GET /api/owner/stores/{storeId}/waitings — OwnerWaitingResponse */
 export function toOwnerWaiting(w: WaitingRow): OwnerWaiting {
   const member = findMember(w.memberId)
+  const noticeFailed = w.status === 'CALLED' && !!w.callNoticeFailed
   return {
     id: w.waitingId,
     storeId: w.storeId,
@@ -454,6 +455,8 @@ export function toOwnerWaiting(w: WaitingRow): OwnerWaiting {
     callExpiresAt: w.callExpiresAt,
     respondedAt: w.respondedAt ?? null,
     arrivalIntent: w.respondedAt ? 'COMING' : null,
+    callNoticeFailed: noticeFailed,
+    customerPhone: noticeFailed ? (member?.phone ?? null) : null,
   }
 }
 

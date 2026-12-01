@@ -109,6 +109,10 @@ export interface OwnerWaiting {
   /** 고객이 도착 의사를 응답한 시각 */
   respondedAt: string | null
   arrivalIntent: 'COMING' | null
+  /** 호출 알림(알림톡·대체 문자)이 끝내 전달되지 않음 — 점주가 직접 연락해야 함 (호출 중일 때만 true) */
+  callNoticeFailed: boolean
+  /** callNoticeFailed 일 때만 오는 고객 전화번호, 그 외 null */
+  customerPhone: string | null
 }
 
 /** 점주 웨이팅 운영 설정 — GET·PUT /settings, POST /open·/close 응답 (WaitingPolicyResponse) */
