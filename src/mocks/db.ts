@@ -125,6 +125,8 @@ export interface WaitingRow {
   endReason?: WaitingEndReason | null
   endDetail?: string | null
   endedAt?: string | null
+  /** 호출 알림 최종 실패 (목에서는 직접 켜야 표시됨) */
+  callNoticeFailed?: boolean
 }
 
 export interface ReviewRow {

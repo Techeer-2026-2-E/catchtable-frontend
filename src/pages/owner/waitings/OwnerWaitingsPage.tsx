@@ -166,6 +166,17 @@ export function OwnerWaitingsPage() {
                   </p>
                 </div>
 
+                {w.callNoticeFailed && (
+                  <div className={styles.callState} data-tone="danger" role="alert">
+                    <span className="t-body-14">호출 알림이 전달되지 않았어요. 직접 연락해주세요</span>
+                    {w.customerPhone && (
+                      <a className={`${styles.callTime} t-label-13 tnum`} href={`tel:${w.customerPhone}`}>
+                        {w.customerPhone}
+                      </a>
+                    )}
+                  </div>
+                )}
+
                 {called && (
                   <div className={styles.callState} data-tone={expired ? 'danger' : undefined}>
                     <span className="t-body-14">
