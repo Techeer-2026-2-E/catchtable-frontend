@@ -5,7 +5,7 @@ import { useNavigate } from "react-router";
 import {
   getReservationDisplayStatus,
   RESERVATION_STATUS_LABEL,
-  WAITING_STATUS_LABEL,
+  waitingStatusLabel,
   type HistoryItem,
   type HistoryType,
   type ReservationStatus,
@@ -298,7 +298,7 @@ function WaitingItem({
   return (
     <>
       <p className={styles.statusLine}>
-        <strong>웨이팅 {WAITING_STATUS_LABEL[status]}</strong>
+        <strong>웨이팅 {waitingStatusLabel(status, item.endReason)}</strong>
         <span
           className={item.active ? "text-brand tnum" : "text-tertiary tnum"}
         >

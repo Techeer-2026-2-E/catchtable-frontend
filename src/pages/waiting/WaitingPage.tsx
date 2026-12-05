@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ACTIVE_WAITING_STATUSES, WAITING_STATUS_LABEL, type WaitingStatus } from '@/entities'
+import { ACTIVE_WAITING_STATUSES, isUnattendedExpiry, WAITING_STATUS_LABEL, waitingStatusLabel, type WaitingStatus } from '@/entities'
 import { useWaitingActions, useWaitingDetail } from '@/features/waiting'
 import { paths, ROUTES } from '@/shared/config'
 import { getErrorMessage } from '@/shared/lib'
@@ -13,6 +13,8 @@ const ENDED_MESSAGE: Partial<Record<WaitingStatus, string>> = {
   CANCELED: '웨이팅이 취소됐어요',
   NO_SHOW: '호출에 응답하지 않거나 제한시간 안에 입장하지 않아 순번이 만료됐어요',
 }
+/** 한 번도 호출되지 않은 채 접수일이 지나 정리된 웨이팅 (endReason UNATTENDED_EXPIRED) */
+const UNATTENDED_MESSAGE = '접수한 날 호출되지 않아 웨이팅이 자동으로 종료됐어요'
 
 /**
  * 기능명세「현재 대기순번 조회」「대기순번 실시간 갱신」「입장 호출 알림」「호출 응답·도착 의사 확인」
@@ -98,12 +100,12 @@ export function WaitingPage() {
                 )}
               </div>
             ) : (
-              <p className="t-body-14">{ENDED_MESSAGE[status]}</p>
+              <p className="t-body-14">{isUnattendedExpiry(status, waiting.endReason) ? UNATTENDED_MESSAGE : ENDED_MESSAGE[status]}</p>
             )
           }
         >
           <div className={styles.ticketHead}>
-            <span className="t-label-13">{called ? WAITING_STATUS_LABEL.CALLED : WAITING_STATUS_LABEL[status]}</span>
+            <span className="t-label-13">{called ? WAITING_STATUS_LABEL.CALLED : waitingStatusLabel(status, waiting.endReason)}</span>
             <span className="t-caption-13 tnum">{dayjs(waiting.waitingDate).format('M월 D일 (dd)')}</span>
           </div>
           <p className={styles.number}>
