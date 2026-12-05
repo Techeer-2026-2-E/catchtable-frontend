@@ -18,7 +18,14 @@ export type WaitingStatus =
 export const ACTIVE_WAITING_STATUSES: WaitingStatus[] = ['WAITING', 'CALLED', 'CONFIRMED']
 
 /** 웨이팅 종료 사유 — waiting.entity.WaitingEndReason */
-export type WaitingEndReason = 'OWNER_CANCELED' | 'CUSTOMER_CANCELED' | 'NO_RESPONSE' | 'NO_SHOW' | 'AUTO_EXPIRED'
+export type WaitingEndReason =
+  | 'OWNER_CANCELED'
+  | 'CUSTOMER_CANCELED'
+  | 'NO_RESPONSE'
+  | 'NO_SHOW'
+  | 'AUTO_EXPIRED'
+  | 'UNATTENDED_EXPIRED' // 한 번도 호출되지 않은 채 접수일이 지나 다음 날 06:00에 정리됨 (상태는 NO_SHOW)
+  | 'LEGACY_EXPIRED' // 예전 만료 기록
 
 /** POST /api/user/waitings 응답 — WaitingResponse (처음 신청 201, 이미 진행 중이면 200) */
 export interface WaitingRegistration {
@@ -81,6 +88,8 @@ export interface Waiting {
   /** 방문 의사 응답 시각 — 호출 전·종료 후 null */
   respondedAt: string | null
   arrivalIntent: 'COMING' | null
+  /** 종료 사유 — 진행 중이면 null. 같은 NO_SHOW라도 사유로 문구를 나눈다 */
+  endReason: WaitingEndReason | null
 }
 
 /** 종료 결과 — 고객 취소·점주 노쇼 응답 (WaitingTerminationResponse) */
@@ -132,6 +141,14 @@ export const WAITING_STATUS_LABEL: Record<WaitingStatus, string> = {
   CANCELED: '취소됨',
   NO_SHOW: '순번 만료',
 }
+
+/** 호출되지 않은 채 끝난 웨이팅인지 — 손님 잘못이 아니므로 노쇼·순번 만료 문구를 쓰지 않는다 */
+export const isUnattendedExpiry = (status: WaitingStatus, endReason?: WaitingEndReason | null) =>
+  status === 'NO_SHOW' && endReason === 'UNATTENDED_EXPIRED'
+
+/** 상태 이름 — 종료 사유까지 본다 */
+export const waitingStatusLabel = (status: WaitingStatus, endReason?: WaitingEndReason | null) =>
+  isUnattendedExpiry(status, endReason) ? '자동 종료' : WAITING_STATUS_LABEL[status]
 
 /** 입장 호출은 즉시 행동이 필요한 특수 상황이라 primary(노랑) 강조 */
 export const WAITING_STATUS_TONE: Record<WaitingStatus, BadgeTone> = {
