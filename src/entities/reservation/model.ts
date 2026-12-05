@@ -1,4 +1,5 @@
 import type { BadgeTone } from '@/shared/ui'
+import type { WaitingEndReason } from '../waiting/model'
 
 /*
  * 예약 도메인 타입 — 백엔드 dev reservation/dto 와 필드명을 맞춤
@@ -137,4 +138,6 @@ export interface HistoryItem {
   waitingDate: string | null
   waitNumber: number | null
   requestedAt: string
+  /** 웨이팅 종료 사유 — 예약과 진행 중인 웨이팅은 null */
+  endReason: WaitingEndReason | null
 }

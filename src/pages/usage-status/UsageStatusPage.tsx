@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from "react-router";
 import {
   ACTIVE_WAITING_STATUSES,
   RESERVATION_STATUS_LABEL,
-  WAITING_STATUS_LABEL,
+  waitingStatusLabel,
   type HistoryItem,
   type ReservationStatus,
   type WaitingStatus,
@@ -40,12 +40,12 @@ const reservationLabel = (status: ReservationStatus) => {
   const label = RESERVATION_STATUS_LABEL[status];
   return label.startsWith("예약") ? label : `예약 ${label}`;
 };
-const waitingLabel = (status: WaitingStatus) =>
+const waitingLabel = (status: WaitingStatus, endReason?: HistoryItem["endReason"]) =>
   status === "WAITING"
     ? "대기 중"
     : status === "CALLED" || status === "CONFIRMED"
       ? "입장 호출"
-      : `웨이팅 ${WAITING_STATUS_LABEL[status]}`;
+      : `웨이팅 ${waitingStatusLabel(status, endReason)}`;
 
 /**
  * 이용 현황 — 진행 중인 웨이팅·예약은 노란 표, 지난 이용은 회색 표
@@ -172,7 +172,7 @@ function TicketHead({ item, label }: { item: HistoryItem; label?: string }) {
           {label ??
             (item.type === "RESERVATION"
               ? reservationLabel(item.status as ReservationStatus)
-              : waitingLabel(item.status as WaitingStatus))}
+              : waitingLabel(item.status as WaitingStatus, item.endReason))}
         </span>
         <span className="t-caption-13 tnum">
           {dayjs(dayOf(item)).format("M월 D일 (dd)")}

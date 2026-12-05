@@ -413,6 +413,7 @@ export function toWaiting(w: WaitingRow): Waiting {
     expiresAt: active ? w.callExpiresAt : null,
     respondedAt: active ? w.respondedAt ?? null : null,
     arrivalIntent: active && w.respondedAt ? 'COMING' : null,
+    endReason: active ? null : w.endReason ?? null,
   }
 }
 
@@ -475,6 +476,7 @@ export function reservationHistoryItem(r: ReservationRow): HistoryItem {
     waitingDate: null,
     waitNumber: null,
     requestedAt: r.requestedAt,
+    endReason: null,
   }
 }
 
@@ -492,6 +494,7 @@ export function waitingHistoryItem(w: WaitingRow): HistoryItem {
     waitingDate: dayjs(w.createdAt).format('YYYY-MM-DD'),
     waitNumber: w.waitNumber,
     requestedAt: w.createdAt,
+    endReason: ACTIVE_WAITING_STATUSES.includes(w.status) ? null : w.endReason ?? null,
   }
 }
 
