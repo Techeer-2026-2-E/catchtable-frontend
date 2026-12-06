@@ -1,8 +1,8 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { NotificationMessage } from '@/entities'
 import { useAuthStore } from '@/features/auth'
-import { notificationKeys, useNotificationStream } from '@/features/notification'
+import { notificationKeys, removeWebPush, syncWebPush, useNotificationStream } from '@/features/notification'
 import { reservationKeys } from '@/features/reservation'
 import { waitingKeys } from '@/features/waiting'
 import { toast } from '@/shared/ui'
@@ -32,7 +32,20 @@ export function RealtimeNotifications() {
     [refreshAll],
   )
 
+  // 웹 푸시 — 탭을 닫아도 받아야 하는 알림. 고객으로 로그인하면 구독을 서버와 맞춘다
+  const customerId = member?.userType === 'CUSTOMER' ? member.id : null
+  useEffect(() => {
+    if (customerId != null) syncWebPush().catch(() => undefined)
+  }, [customerId])
+
   // 연결·재연결("connect") 때는 끊긴 동안 놓친 변화가 있을 수 있어 다시 조회 (서버가 이벤트를 재생하지 않음)
-  useNotificationStream(member?.userType === 'CUSTOMER' ? member.id : null, onMessage, refreshAll)
+  useNotificationStream(customerId, onMessage, refreshAll)
   return null
 }
+
+// 고객이 로그아웃하거나 다른 회원으로 바뀌면 이 브라우저의 웹 푸시 구독을 서버에서 지운다
+// 회원 id 가 이미 지워진 뒤라 이전 고객 id 를 직접 넘긴다
+useAuthStore.subscribe((state, prev) => {
+  const before = prev.member?.userType === 'CUSTOMER' ? prev.member.id : null
+  if (before != null && state.member?.id !== before) removeWebPush(before).catch(() => undefined)
+})

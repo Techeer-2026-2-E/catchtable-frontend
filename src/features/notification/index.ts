@@ -8,3 +8,5 @@ export {
 } from './hooks/useNotificationInbox'
 export { useNotificationStream } from './hooks/useNotificationStream'
 export { useLiveNotificationStore } from './store/liveNotificationStore'
+export { pushApi } from './api/pushApi'
+export { removeWebPush, requestNotificationPermission, syncWebPush } from './lib/webPush'
