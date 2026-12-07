@@ -1,38 +1,20 @@
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: var(--topbar-height);
-  padding: 0 var(--space-8) 0 var(--page-gutter);
-}
-.brand {
-  font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--color-text-brand);
-}
-.bell {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.75rem;
-  height: 2.75rem;
-}
-.bell svg {
-  width: 1.5rem;
-  height: 1.5rem;
-}
-
-/* ---------- 검색바 ---------- */
+/* ---------- 상단: 로고 + 검색바 + 알림 (Figma 홈 Search 줄) ---------- */
 .searchWrap {
   position: sticky;
   top: 0;
   z-index: 10;
-  padding: var(--space-4) var(--page-gutter) var(--space-12);
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--page-gutter);
   background: var(--color-bg-canvas);
+}
+.logo {
+  flex-shrink: 0;
 }
 .search {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: var(--space-8);
   height: 3.25rem;
@@ -48,29 +30,36 @@
   color: var(--color-icon-default);
 }
 
-/* ---------- 음식 종류 ---------- */
-.categories {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  row-gap: var(--space-16);
-  padding: var(--space-12) var(--page-gutter) var(--space-20);
-}
-.category {
+/* 알림 — 검색창 오른쪽 */
+.mapLink {
+  position: relative;
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
   align-items: center;
-  gap: var(--space-8);
-  color: var(--color-text-primary);
-}
-.categoryIcon {
-  display: inline-flex;
-  align-items: center;
   justify-content: center;
-  width: 3.5rem;
-  height: 3.5rem;
-  border-radius: var(--radius-16);
-  background: var(--color-secondary-soft);
-  font-size: 1.75rem;
+  gap: var(--space-2);
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: var(--radius-12);
+  background: var(--color-bg-subtle);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+.mapLink svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+/* 안 읽은 알림 — 종 아이콘 오른쪽 위 빨간 점 */
+.unreadDot {
+  position: absolute;
+  top: 0.6875rem;
+  left: calc(50% + 0.25rem);
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--color-status-danger);
+  box-shadow: 0 0 0 1.5px var(--color-bg-subtle);
 }
 
 /* ---------- 추천 ---------- */
@@ -110,4 +99,207 @@
   flex-direction: column;
   gap: var(--space-8);
   padding: 0 var(--page-gutter) var(--space-24);
+}
+
+/* 내 주변 매장이 없을 때 */
+.shelfEmpty {
+  padding: var(--space-16) var(--page-gutter) var(--space-8);
+}
+
+/* ---------- 맨 위 배너 ---------- */
+.bannerWrap {
+  position: relative;
+  margin: var(--space-4) var(--page-gutter) var(--space-20);
+}
+.bannerTrack {
+  display: flex;
+  overflow-x: auto;
+  border-radius: var(--radius-16);
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.bannerTrack::-webkit-scrollbar {
+  display: none;
+}
+.banner {
+  position: relative;
+  flex: 0 0 100%;
+  aspect-ratio: 16 / 9;
+  scroll-snap-align: start;
+  overflow: hidden;
+}
+.bannerImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.bannerShade {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(0 0 0 / 0) 35%, rgb(0 0 0 / 0.68) 100%);
+}
+.bannerText {
+  position: absolute;
+  inset: auto var(--space-16) var(--space-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  color: var(--white);
+}
+.bannerTitle {
+  word-break: keep-all;
+}
+.bannerCounter {
+  position: absolute;
+  top: var(--space-12);
+  right: var(--space-12);
+  padding: var(--space-2) var(--space-8);
+  border-radius: var(--radius-full);
+  background: rgb(0 0 0 / 0.45);
+  color: var(--white);
+  pointer-events: none;
+}
+
+/* ---------- 음식 종류 격자 ---------- */
+.categoryGrid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-16) var(--space-8);
+  padding: 0 var(--page-gutter) var(--space-24);
+}
+.categoryTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--color-text-secondary);
+}
+.categoryIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  border-radius: var(--radius-full);
+  background: var(--color-secondary-soft);
+  color: var(--color-text-brand);
+}
+.categoryIcon svg {
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+/* ---------- 지역 + 큰 카드 ---------- */
+.chipRow {
+  padding: 0 var(--page-gutter) var(--space-16);
+}
+.wideCard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 15rem;
+}
+.wideThumb {
+  width: 15rem;
+  height: 10rem;
+  margin-bottom: var(--space-4);
+}
+.tags {
+  display: flex;
+  gap: var(--space-8);
+}
+.wideName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wideMeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-8);
+}
+
+/* ---------- 음식 종류별 BEST ---------- */
+.rankList {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0 var(--page-gutter) var(--space-16);
+  list-style: none;
+}
+.rankItem {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) 0;
+}
+.rankNo {
+  width: 1.25rem;
+  text-align: center;
+  color: var(--color-text-tertiary);
+}
+.rankTop {
+  color: var(--color-text-brand);
+}
+.rankThumb {
+  flex-shrink: 0;
+  width: 3.5rem;
+  height: 3.5rem;
+}
+.rankText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.rankChevron {
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-icon-subtle);
+}
+
+/* 번호 발급 중인 대기표 — 검색 줄 아래 (앱을 다시 열었을 때 이어 보기) */
+.receipts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: var(--space-4) var(--page-gutter) var(--space-12);
+}
+.receipt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border: 1px solid var(--color-border-default);
+  border-radius: var(--radius-12);
+  background: var(--color-bg-surface);
+}
+.receiptIcon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  background: var(--color-primary-subtle);
+  color: var(--color-primary-default);
+}
+.receiptIcon svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.receiptBody {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.receiptChevron {
+  width: 1.125rem;
+  height: 1.125rem;
+  color: var(--color-icon-default);
 }
