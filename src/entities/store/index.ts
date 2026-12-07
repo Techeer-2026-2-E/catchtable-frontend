@@ -1,2 +1,5 @@
 export * from './model'
-export { CATEGORY_EMOJI, StoreCard, StoreTags } from './ui/StoreCard'
+export { StoreCard, StoreTags, type StoreCardData } from './ui/StoreCard'
+export { CategoryIcon } from './ui/CategoryIcon'
+export * from './hours'
+export * from './image'

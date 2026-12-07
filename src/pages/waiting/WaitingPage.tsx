@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-import { ACTIVE_WAITING_STATUSES, WAITING_STATUS_LABEL, type WaitingStatus } from '@/entities'
+import { ACTIVE_WAITING_STATUSES, isUnattendedExpiry, WAITING_STATUS_LABEL, waitingStatusLabel, type WaitingStatus } from '@/entities'
 import { useWaitingActions, useWaitingDetail } from '@/features/waiting'
 import { paths, ROUTES } from '@/shared/config'
 import { getErrorMessage } from '@/shared/lib'
 import { dayjs } from '@/shared/lib/dayjs'
-import { Button, Dialog, ErrorState, LoadingState, Page, Ticket, toast, TopBar } from '@/shared/ui'
+import { Button, DetailSkeleton, Dialog, ErrorState, Page, Ticket, toast, TopBar } from '@/shared/ui'
 import styles from './WaitingPage.module.css'
 
 const ENDED_MESSAGE: Partial<Record<WaitingStatus, string>> = {
@@ -13,6 +13,8 @@ const ENDED_MESSAGE: Partial<Record<WaitingStatus, string>> = {
   CANCELED: '웨이팅이 취소됐어요',
   NO_SHOW: '호출에 응답하지 않거나 제한시간 안에 입장하지 않아 순번이 만료됐어요',
 }
+/** 한 번도 호출되지 않은 채 접수일이 지나 정리된 웨이팅 (endReason UNATTENDED_EXPIRED) */
+const UNATTENDED_MESSAGE = '접수한 날 호출되지 않아 웨이팅이 자동으로 종료됐어요'
 
 /**
  * 기능명세「현재 대기순번 조회」「대기순번 실시간 갱신」「입장 호출 알림」「호출 응답·도착 의사 확인」
@@ -34,7 +36,7 @@ export function WaitingPage() {
     return (
       <Page>
         <TopBar title="웨이팅" />
-        {isPending ? <LoadingState /> : <ErrorState message="웨이팅을 찾을 수 없어요" onRetry={() => refetch()} />}
+        {isPending ? <DetailSkeleton sections={1} /> : <ErrorState message="웨이팅을 찾을 수 없어요" onRetry={() => refetch()} />}
       </Page>
     )
   }
@@ -42,6 +44,7 @@ export function WaitingPage() {
   const status = waiting.status
   const isActive = ACTIVE_WAITING_STATUSES.includes(status)
   const called = status === 'CALLED' || status === 'CONFIRMED'
+  const responded = status === 'CONFIRMED' || (waiting.arrivalIntent === 'COMING' && !!waiting.respondedAt)
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0')
   const ss = String(remaining % 60).padStart(2, '0')
   const onError = (e: unknown) => toast(getErrorMessage(e))
@@ -77,7 +80,7 @@ export function WaitingPage() {
             ) : called ? (
               <div className={styles.called} aria-live="assertive">
                 <p className="t-headline-16">
-                  {status === 'CONFIRMED' ? '도착을 알렸어요. 입장해주세요' : '입장 차례예요. 도착을 알려주세요'}
+                  {responded ? '가는 중이라고 알렸어요. 제한시간 안에 입장해주세요' : '입장 차례예요. 매장으로 가고 있으면 알려주세요'}
                 </p>
                 <p className="t-body-14">
                   남은 시간{' '}
@@ -85,24 +88,24 @@ export function WaitingPage() {
                     {mm}:{ss}
                   </strong>
                 </p>
-                {status === 'CALLED' && (
+                {status === 'CALLED' && !responded && (
                   <Button
                     variant="secondary"
                     fullWidth
                     disabled={accept.isPending}
-                    onClick={() => accept.mutate(undefined, { onSuccess: () => toast('매장에 도착했다고 알렸어요'), onError })}
+                    onClick={() => accept.mutate(undefined, { onSuccess: () => toast('가는 중이라고 매장에 알렸어요'), onError })}
                   >
-                    지금 가고 있어요
+                    가는 중
                   </Button>
                 )}
               </div>
             ) : (
-              <p className="t-body-14">{ENDED_MESSAGE[status]}</p>
+              <p className="t-body-14">{isUnattendedExpiry(status, waiting.endReason) ? UNATTENDED_MESSAGE : ENDED_MESSAGE[status]}</p>
             )
           }
         >
           <div className={styles.ticketHead}>
-            <span className="t-label-13">{WAITING_STATUS_LABEL[status]}</span>
+            <span className="t-label-13">{called ? WAITING_STATUS_LABEL.CALLED : waitingStatusLabel(status, waiting.endReason)}</span>
             <span className="t-caption-13 tnum">{dayjs(waiting.waitingDate).format('M월 D일 (dd)')}</span>
           </div>
           <p className={styles.number}>

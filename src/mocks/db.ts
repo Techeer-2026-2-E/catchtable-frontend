@@ -11,14 +11,15 @@ import type {
   DayOfWeek,
   Menu,
   ReservationPolicy,
+  RefundPolicy,
   ReservationStatus,
+  SpecialBusinessDay,
   Store,
   StoreTable,
   UserType,
   WaitingEndReason,
   WaitingSettings,
-  WaitingStatus,
-} from '@/entities'
+  WaitingStatus, PaymentDetail, PaymentStatus, UnconfirmedRefundRequest, PreparedPayment, InboxNotificationType } from '@/entities'
 import { dayjs, toStoreDateTime } from '@/shared/lib/dayjs'
 
 /* ------------------------------------------------------------------ */
@@ -30,16 +31,22 @@ export interface MemberRow {
   name: string
   phone: string
   userType: UserType
+  /** 알림 수신 설정 — 없으면 기본값(모두 켜짐) */
+  notificationSettings?: { reservationEnabled: boolean; waitingEnabled: boolean }
 }
 
 export interface StoreRow extends Omit<Store, 'categoryName'> {
-  ownerId: number
+  ownerId: number | null
   description: string | null
   phone: string | null
   imageUrl: string | null
   policy: ReservationPolicy
   businessHours: BusinessHour[]
   waitingSettings: Omit<WaitingSettings, 'storeId'>
+  /** 특정일 휴무, 영업시간 변경 — 요일별 영업시간보다 우선 */
+  specialDays?: SpecialBusinessDay[]
+  /** 예약금 정책 — 없으면 payments.ts 의 MOCK_DEPOSIT_STORES 기본값 */
+  deposit?: { enabled: boolean; amount: number; policy: RefundPolicy | null }
 }
 
 export interface TableRow extends StoreTable {
@@ -70,6 +77,28 @@ export interface ReservationRow {
   noShowAt: string | null
   noShowByMemberId: number | null
   noShowReason: string | null
+  /** 선점으로 만든 예약만 */
+  holdExpiresAt?: string | null
+  depositAmountSnapshot?: number | null
+  refundPolicySnapshot?: PreparedPayment['refundPolicy'] | null
+}
+
+export interface PaymentRow {
+  paymentId: number
+  memberId: number
+  holdId: number
+  orderId: string
+  orderName: string
+  amount: number
+  status: PaymentStatus
+  method: string | null
+  approvedAt: string | null
+  canceledAmount: number
+  receiptUrl: string | null
+  refunds: PaymentDetail['refunds']
+  refundKeys: string[]
+  refundRequired?: boolean
+  unconfirmedRefund?: UnconfirmedRefundRequest & { key: string }
 }
 
 export interface WaitingRow {
@@ -82,6 +111,13 @@ export interface WaitingRow {
   createdAt: string
   calledAt: string | null
   callExpiresAt: string | null
+  callCount?: number
+  /** 호출 다시 보내기 횟수 */
+  recallCount?: number
+  /** 대기 순서 — 순번 연기로 바뀜 (없으면 waitNumber) */
+  queueOrder?: number
+  /** 순번 연기 횟수 (최대 2) */
+  deferCount?: number
   updatedAt: string
   /** 고객이 도착 의사를 응답한 시각 */
   respondedAt?: string | null
@@ -89,6 +125,8 @@ export interface WaitingRow {
   endReason?: WaitingEndReason | null
   endDetail?: string | null
   endedAt?: string | null
+  /** 호출 알림 최종 실패 (목에서는 직접 켜야 표시됨) */
+  callNoticeFailed?: boolean
 }
 
 export interface ReviewRow {
@@ -103,6 +141,18 @@ export interface ReviewRow {
   updatedAt: string | null
 }
 
+/** 알림함 — 백엔드 notification 테이블 (읽음, 삭제는 시각으로 표시) */
+export interface NotificationRow {
+  id: number
+  memberId: number
+  type: InboxNotificationType
+  targetId: number
+  message: string
+  readAt: string | null
+  deletedAt: string | null
+  createdAt: string
+}
+
 export interface Db {
   seededOn: string
   seq: Record<string, number>
@@ -111,8 +161,10 @@ export interface Db {
   tables: TableRow[]
   menus: MenuRow[]
   reservations: ReservationRow[]
+  payments: PaymentRow[]
   waitings: WaitingRow[]
   reviews: ReviewRow[]
+  notifications: NotificationRow[]
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,6 +249,24 @@ function seed(): Db {
       policy: policy({ bookingDeadlineMinutes: 0 }),
       businessHours: hours('11:30', '22:00', { weekendClose: '02:00' }),
       waitingSettings: waitingSettings(true),
+      specialDays: [
+        {
+          businessDate: dayjs().add(6, 'day').format('YYYY-MM-DD'),
+          closed: true,
+          openTime: null,
+          closingTime: null,
+          breakStartTime: null,
+          breakEndTime: null,
+        },
+        {
+          businessDate: dayjs().add(15, 'day').format('YYYY-MM-DD'),
+          closed: false,
+          openTime: '12:00:00',
+          closingTime: '20:00:00',
+          breakStartTime: null,
+          breakEndTime: null,
+        },
+      ],
     },
     {
       id: 3,
@@ -284,6 +354,16 @@ function seed(): Db {
     },
   ]
 
+  /** 목 매장 사진 — 와이어프레임과 같은 사진 (public/mock/stores) */
+  const STORE_PHOTOS: Record<number, string> = {
+    1: '/mock/stores/sushi.jpg',
+    2: '/mock/stores/izakaya.jpg',
+    3: '/mock/stores/sushi.jpg',
+    4: '/mock/stores/korean.jpg',
+    6: '/mock/stores/brunch.jpg',
+    7: '/mock/stores/lamb.jpg',
+    8: '/mock/stores/pasta.jpg',
+  }
   const STORE_DESCRIPTIONS: Record<number, string> = {
     1: '제철 생선으로 매일 바뀌는 오마카세. 카운터 7석과 프라이빗 룸을 운영해요.',
     2: '퇴근 후 혼자서도 편하게 들르는 꼬치 이자카야.',
@@ -292,7 +372,7 @@ function seed(): Db {
   stores.forEach((s) => {
     s.description = STORE_DESCRIPTIONS[s.id] ?? null
     s.phone = `02-${String(500 + s.id * 37).padStart(4, '0')}-${String(1000 + s.id * 211).padStart(4, '0')}`
-    s.imageUrl = null
+    s.imageUrl = STORE_PHOTOS[s.id] ?? null
   })
 
   let tableId = 0
@@ -460,6 +540,60 @@ function seed(): Db {
     tableNumber: 2,
   })
 
+  // 고객(김캐치) 예약금 결제 — 3번 매장(예약금 매장)
+  const payments: PaymentRow[] = []
+  let paymentId = 500
+  let refundId = 900
+  const paid = (
+    reservation: ReservationRow,
+    amount: number,
+    opts: { refunds?: [number, string][]; refundRequired?: boolean } = {},
+  ) => {
+    reservation.depositAmountSnapshot = amount
+    reservation.refundPolicySnapshot = 'STANDARD'
+    const approvedAt = reservation.requestedAt
+    const refunds = (opts.refunds ?? []).map(([refundAmount, cancelReason], i) => ({
+      refundId: ++refundId,
+      refundAmount,
+      status: 'COMPLETED' as const,
+      cancelReason,
+      refundedAt: iso(dayjs(approvedAt).add(i + 1, 'day').hour(11).minute(20)),
+    }))
+    const canceledAmount = refunds.reduce((sum, r) => sum + r.refundAmount, 0)
+    const id = ++paymentId
+    payments.push({
+      paymentId: id,
+      memberId: reservation.memberId,
+      holdId: reservation.reservationId,
+      orderId: `ct-${id}f1c${reservation.reservationId}a2e9`,
+      orderName: `${stores.find((st) => st.id === reservation.storeId)!.name} 예약금`,
+      amount,
+      status: canceledAmount === 0 ? 'DONE' : canceledAmount >= amount ? 'REFUNDED' : 'PARTIAL_REFUNDED',
+      method: '간편결제',
+      approvedAt,
+      canceledAmount,
+      receiptUrl: null,
+      refunds,
+      refundKeys: [],
+      refundRequired: opts.refundRequired ?? false,
+    })
+  }
+  const lastReservation = () => reservations[reservations.length - 1]
+  // 지난 취소 예약 — 전액 환불
+  paid(reservations.find((r) => r.memberId === 1 && r.status === 'CANCELLED' && r.storeId === 3)!, 20_000, {
+    refunds: [[20_000, '고객 요청']],
+  })
+  // 다가오는 예약 — 일부 환불 후 예약 유지
+  addReservation({ storeId: 3, memberId: 1, partySize: 4, status: 'CONFIRMED', start: now.add(6, 'day').hour(18).minute(0), tableNumber: 3 })
+  paid(lastReservation(), 30_000, { refunds: [[10_000, '인원이 줄어서요']] })
+  // 다가오는 예약 — 결제 완료
+  addReservation({ storeId: 3, memberId: 1, partySize: 2, status: 'CONFIRMED', start: now.add(4, 'day').hour(19).minute(0), tableNumber: 1 })
+  paid(lastReservation(), 10_000)
+  // 결제는 승인됐지만 확정되지 못한 예약 — 전액 환불 필요
+  addReservation({ storeId: 3, memberId: 1, partySize: 2, status: 'EXPIRED', start: now.add(1, 'day').hour(19).minute(0), tableNumber: 2 })
+  lastReservation().confirmedAt = null
+  paid(lastReservation(), 20_000, { refundRequired: true })
+
   // 점주(혼술 이자카야) 오늘 예약 현황 — 지금 시각 기준
   addReservation({ storeId: 2, memberId: 10, partySize: 2, status: 'CONFIRMED', start: slot(-60), tableNumber: 1, checkedIn: true })
   addReservation({ storeId: 2, memberId: 11, partySize: 2, status: 'CONFIRMED', start: slot(-30), tableNumber: 2 })
@@ -484,6 +618,14 @@ function seed(): Db {
       })
     }
   }
+  // 점주 매출 보기용 — 최근 40일 이용 완료 예약 중 일부에 테스트 결제 (일부는 환불)
+  reservations
+    .filter((r) => r.storeId === 2 && r.status === 'COMPLETED' && dayjs(r.requestedAt).isAfter(now.subtract(40, 'day')))
+    .forEach((r, i) => {
+      if (i % 2) return
+      const amount = i % 6 === 0 ? 20_000 : 10_000
+      paid(r, amount, i % 10 === 0 ? { refunds: [[amount / 2, '인원이 줄어서요']] } : {})
+    })
 
   /* ---------- 웨이팅 ---------- */
   let waitingId = 200
@@ -548,7 +690,8 @@ function seed(): Db {
         reservationId: 0,
         rating,
         content,
-        imageUrl: null,
+        // 매장마다 앞의 두 리뷰에 사진 1장
+        imageUrl: i < 2 ? (STORE_PHOTOS[store.id] ?? null) : null,
         createdAt: iso(created),
         updatedAt: null,
       })
@@ -568,16 +711,46 @@ function seed(): Db {
     updatedAt: null,
   })
 
+  // 김캐치 알림함 — 안 읽은 알림 2개, 읽은 알림 몇 개
+  const notifications: NotificationRow[] = []
+  const at = (d: dayjs.Dayjs) => d.format('YYYY-MM-DDTHH:mm:ssZ')
+  const storeName = (id: number) => stores.find((s) => s.id === id)?.name ?? '매장'
+  const pushNotification = (type: InboxNotificationType, targetId: number, message: string, when: dayjs.Dayjs, read: boolean) =>
+    notifications.push({ id: notifications.length + 1, memberId: 1, type, targetId, message, readAt: read ? at(when.add(5, 'minute')) : null, deletedAt: null, createdAt: at(when) })
+  const myRes = (storeId: number, status: ReservationStatus) => reservations.find((r) => r.memberId === 1 && r.storeId === storeId && r.status === status)
+  const monti = reservations.find((r) => r.memberId === 1 && r.storeId === 8)
+  if (monti) pushNotification('RESERVATION_CONFIRMED', monti.reservationId, `${storeName(8)} 예약이 확정되었어요`, now.subtract(21, 'day'), true)
+  const canceled = myRes(3, 'CANCELLED')
+  if (canceled) pushNotification('RESERVATION_CANCELED', canceled.reservationId, `${storeName(3)} 예약을 취소했어요`, now.subtract(3, 'day'), true)
+  const later = reservations.find((r) => r.memberId === 1 && r.storeId === 3 && r.status === 'CONFIRMED')
+  if (later) pushNotification('RESERVATION_CHANGED', later.reservationId, `${storeName(3)} 예약 시간이 바뀌었어요`, now.subtract(1, 'day'), true)
+  const tomorrow = myRes(1, 'CONFIRMED')
+  if (tomorrow) pushNotification('RESERVATION_CONFIRMED', tomorrow.reservationId, `${storeName(1)} 예약이 확정되었어요`, now.subtract(2, 'hour'), false)
+  if (later) pushNotification('RESERVATION_CONFIRMED', later.reservationId, `${storeName(3)} 예약이 확정되었어요`, now.subtract(12, 'minute'), false)
+
   return {
     seededOn: today,
-    seq: { member: 100, store: 100, table: tableId, menu: menuId, reservation: reservationId, waiting: waitingId, review: reviewId },
+    seq: {
+      member: 100,
+      store: 100,
+      table: tableId,
+      menu: menuId,
+      reservation: reservationId,
+      waiting: waitingId,
+      review: reviewId,
+      payment: paymentId,
+      refund: refundId,
+      notification: notifications.length,
+    },
     members,
     stores,
     tables,
     menus,
     reservations,
+    payments,
     waitings,
     reviews,
+    notifications,
   }
 }
 
@@ -586,14 +759,17 @@ function seed(): Db {
 /* ------------------------------------------------------------------ */
 
 // v4: 백엔드 응답에 없는 값(평점·지역·좌석 타입·알림함 등)을 뺌
-const STORAGE_KEY = 'catchtable-mock-db-v4'
+// v5: 특정일 영업, 예약금 정책
+// v6: 고객 예약금 결제 시드
+// v8: 알림함 (notifications)
+const STORAGE_KEY = 'catchtable-mock-db-v8'
 
 function load(): Db {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
       const saved = JSON.parse(raw) as Db
-      if (saved.seededOn === dayjs().format('YYYY-MM-DD')) return saved
+      if (saved.seededOn === dayjs().format('YYYY-MM-DD')) return { ...saved, payments: saved.payments ?? [], notifications: saved.notifications ?? [] }
     }
   } catch {
     /* 저장된 값이 없거나 깨짐 — 새로 시드 */

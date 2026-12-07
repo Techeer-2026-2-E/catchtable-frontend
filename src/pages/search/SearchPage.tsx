@@ -1,26 +1,17 @@
 import { useState } from 'react'
-import { CalendarDays, ChevronDown, SearchX } from 'lucide-react'
-import { useNavigate, useSearchParams } from 'react-router'
-import { STORE_CATEGORY_LABEL, StoreCard, type Store, type StoreCategory } from '@/entities'
+import { CalendarDays, ChevronDown, Map as MapIcon, SearchX } from 'lucide-react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { STORE_CATEGORY_LABEL, type Store, type StoreCategory } from '@/entities'
 import { useAvailability } from '@/features/reservation'
-import { useStoreSearch } from '@/features/store-search'
-import { paths } from '@/shared/config'
+import { MapStoreItem, toMapStore } from '@/features/store-map'
+import { useRecentSearches, useStoreSearch } from '@/features/store-search'
+import { paths, ROUTES } from '@/shared/config'
+import { useDebounce } from '@/shared/hooks'
 import { dayjs } from '@/shared/lib/dayjs'
+import { useGeolocation } from '@/shared/lib/useGeolocation'
 import { formatTime } from '@/shared/lib/format'
-import {
-  BottomSheet,
-  Button,
-  Calendar,
-  Chip,
-  ChipGroup,
-  EmptyState,
-  ErrorState,
-  LoadingState,
-  Page,
-  SearchBar,
-  Stepper,
-  TopBar,
-} from '@/shared/ui'
+import { BottomSheet, Button, Calendar, Chip, ChipGroup, EmptyState, ErrorState, ListSkeleton, Page, SearchBar, Stepper, TopBar } from '@/shared/ui'
+import { SearchLanding } from './SearchLanding'
 import styles from './SearchPage.module.css'
 
 const TIMES = ['11:30', '12:00', '12:30', '13:00', '17:30', '18:00', '18:30', '19:00', '19:30', '20:00']
@@ -35,8 +26,7 @@ const readCondition = (params: URLSearchParams): Condition | null => {
 }
 
 /**
- * 매장 검색 — GET /api/user/stores (category, date+time, partySize)
- * 이름 검색은 백엔드 조건에 없어서 받은 목록을 화면에서 거름
+ * 매장 검색 — GET /api/user/stores (keyword, category, date+time, partySize, page, size)
  */
 export function SearchPage() {
   const navigate = useNavigate()
@@ -44,8 +34,12 @@ export function SearchPage() {
   const condition = readCondition(searchParams)
   const category = searchParams.get('category') as StoreCategory | null
   const [keyword, setKeyword] = useState(searchParams.get('q') ?? '')
+  const query = useDebounce(keyword.trim())
   const [sheetOpen, setSheetOpen] = useState(false)
   const [draft, setDraft] = useState<Condition>(() => condition ?? { date: dayjs().format('YYYY-MM-DD'), time: '19:00', partySize: 2 })
+  const recent = useRecentSearches()
+  // 거리 표시용 — 목 위치(강남역)가 기본, 실제 위치 모드면 권한을 물었을 때만
+  const geo = useGeolocation()
 
   const setParams = (patch: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams)
@@ -54,19 +48,32 @@ export function SearchPage() {
   }
 
   const {
-    data: all,
+    data: results,
     isPending,
     isError,
     refetch,
     isFetching,
+    hasNextPage,
+    fetchNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError,
   } = useStoreSearch({
     category: category ?? undefined,
     date: condition?.date,
     time: condition?.time,
     partySize: condition?.partySize,
+    keyword: query || undefined,
   })
-  const query = keyword.trim().toLowerCase()
-  const results = query ? all?.filter((store) => store.name.toLowerCase().includes(query)) : all
+
+  /** 검색어를 확정 — 주소에 남기고 최근 검색어에 더함 */
+  const submitKeyword = (value: string) => {
+    const k = value.trim()
+    setKeyword(k)
+    setParams({ q: k || null })
+    if (k) recent.add(k)
+  }
+  // 아무 조건도 없으면 결과 대신 검색 전 화면
+  const landing = !query && !keyword.trim() && !category && !condition
 
   const slotDate = condition?.date ?? dayjs().format('YYYY-MM-DD')
   const slotPartySize = condition?.partySize ?? 2
@@ -74,13 +81,13 @@ export function SearchPage() {
   return (
     <Page muted>
       <div className={styles.head}>
-        <TopBar title="검색" leading="none" large />
+        <TopBar title="검색" />
         <div className={styles.searchRow}>
           <SearchBar
             value={keyword}
             onChange={(e) => setKeyword(e.target.value)}
             onBlur={() => setParams({ q: keyword.trim() || null })}
-            onKeyDown={(e) => e.key === 'Enter' && setParams({ q: keyword.trim() || null })}
+            onKeyDown={(e) => e.key === 'Enter' && submitKeyword(keyword)}
             placeholder="식당 이름으로 검색"
             autoFocus={!category && !condition}
           />
@@ -108,6 +115,10 @@ export function SearchPage() {
               조건 지우기
             </button>
           )}
+          <Link to={ROUTES.STORE_MAP} className={styles.mapLink}>
+            <MapIcon aria-hidden />
+            지도로 보기
+          </Link>
         </div>
 
         <nav className={styles.categories} aria-label="카테고리">
@@ -128,9 +139,20 @@ export function SearchPage() {
         </nav>
       </div>
 
-      {isPending ? (
-        <LoadingState />
-      ) : isError ? (
+      {landing ? (
+        <SearchLanding
+          recent={recent.items}
+          onKeyword={submitKeyword}
+          onRemoveRecent={recent.remove}
+          onClearRecent={recent.clear}
+          onCondition={(c) => {
+            setDraft({ date: c.date, time: c.time, partySize: c.partySize })
+            setParams({ date: c.date, time: c.time, party: String(c.partySize) })
+          }}
+        />
+      ) : isPending ? (
+        <ListSkeleton rows={5} thumb="small" variant="card" />
+      ) : isError && !results?.length ? (
         <ErrorState onRetry={() => refetch()} />
       ) : (
         <section className={styles.results}>
@@ -147,23 +169,30 @@ export function SearchPage() {
             <ul className={styles.list}>
               {results.map((store) => (
                 <li key={store.id}>
-                  <StoreCard
-                    store={store}
-                    to={paths.storeDetail(store.id)}
-                    footer={
-                      condition && (
-                        <AvailableTimes
-                          store={store}
-                          date={slotDate}
-                          partySize={slotPartySize}
-                          onSelect={() => navigate(`${paths.storeDetail(store.id)}?date=${slotDate}`)}
-                        />
-                      )
-                    }
-                  />
+                  <article className={styles.resultCard}>
+                    <MapStoreItem
+                      store={toMapStore(store, geo.position)}
+                      to={condition ? `${paths.storeDetail(store.id)}?${new URLSearchParams({ date: slotDate, time: condition.time, party: String(slotPartySize) })}` : paths.storeDetail(store.id)}
+                    />
+                    {condition && (
+                      <AvailableTimes
+                        store={store}
+                        date={slotDate}
+                        partySize={slotPartySize}
+                        onSelect={(time) => navigate(`${paths.storeDetail(store.id)}?${new URLSearchParams({ date: slotDate, time, party: String(slotPartySize) })}`)}
+                      />
+                    )}
+                  </article>
                 </li>
               ))}
             </ul>
+          )}
+          {isFetchNextPageError ? (
+            <ErrorState message="매장을 더 불러오지 못했어요" onRetry={() => fetchNextPage()} />
+          ) : hasNextPage && (
+            <Button variant="outline" fullWidth disabled={isFetching} onClick={() => fetchNextPage()}>
+              {isFetchingNextPage ? '불러오는 중…' : '더 보기'}
+            </Button>
           )}
         </section>
       )}
@@ -225,7 +254,7 @@ export function SearchPage() {
  * 매장 줄 아래 예약 가능 시간 — 기능명세「예약 가능 시간·잔여 테이블 조회」
  * GET /api/user/stores/{storeId}/availability
  */
-function AvailableTimes({ store, date, partySize, onSelect }: { store: Store; date: string; partySize: number; onSelect: () => void }) {
+function AvailableTimes({ store, date, partySize, onSelect }: { store: Store; date: string; partySize: number; onSelect: (time: string) => void }) {
   const { data, isPending } = useAvailability(store.id, date, partySize)
   const open = data?.slots.filter((s) => s.available) ?? []
   const label = dayjs(date).isSame(dayjs(), 'day') ? '오늘' : dayjs(date).format('M/D(dd)')
@@ -235,9 +264,9 @@ function AvailableTimes({ store, date, partySize, onSelect }: { store: Store; da
   return (
     <div className={styles.slots} aria-label={`${label} 예약 가능 시간`}>
       {open.slice(0, 6).map((slot) => (
-        <button key={slot.reservationStartAt} type="button" className={`${styles.slot} tnum`} onClick={onSelect}>
+        <button key={slot.reservationStartAt} type="button" className={`${styles.slot} tnum`} onClick={() => onSelect(dayjs(slot.reservationStartAt).format('HH:mm'))}>
           {formatTime(slot.reservationStartAt)}
-          <span className={styles.slotCount}>{slot.availableTableCount}</span>
+          <span className={styles.slotCount}>{slot.availableTableCount}테이블</span>
         </button>
       ))}
     </div>

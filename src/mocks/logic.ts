@@ -20,7 +20,8 @@ import type {
 } from '@/entities'
 import { ACTIVE_WAITING_STATUSES, STORE_CATEGORY_LABEL, toDayOfWeek } from '@/entities'
 import { dayjs, toStoreDateTime } from '@/shared/lib/dayjs'
-import { db, persist, type ReservationRow, type ReviewRow, type StoreRow, type TableRow, type WaitingRow } from './db'
+import { SEED_STORE_COORDS } from './mapData'
+import { db, nextId, persist, type ReservationRow, type ReviewRow, type StoreRow, type TableRow, type WaitingRow } from './db'
 
 export const now = () => dayjs()
 export const nowIso = () => toIso(now())
@@ -41,14 +42,32 @@ export const storeTables = (storeId: number) => db.tables.filter((t) => t.storeI
 /** 해당 날짜에 시작하는 영업 구간 (마감이 오픈보다 이르면 다음날 마감) */
 export function openingWindow(store: StoreRow, date: string) {
   const day = toDayOfWeek(dayjs(date).day())
-  const bh = store.businessHours.find((h) => h.dayOfWeek === day)
+  const special = store.specialDays?.find((d) => d.businessDate === date)
+  const bh = special
+    ? special.closed
+      ? undefined
+      : { ...special, openTime: special.openTime!, closingTime: special.closingTime! }
+    : store.businessHours.find((h) => h.dayOfWeek === day)
   if (!bh) return null
   const start = dayjs(`${date}T${bh.openTime}`)
   let end = dayjs(`${date}T${bh.closingTime}`)
   if (!end.isAfter(start)) end = end.add(1, 'day')
-  const breakTime =
-    bh.breakStartTime && bh.breakEndTime ? { start: dayjs(`${date}T${bh.breakStartTime}`), end: dayjs(`${date}T${bh.breakEndTime}`) } : null
+  const onBusinessDay = (time: string) => {
+    const value = dayjs(`${date}T${time}`)
+    return value.isBefore(start) ? value.add(1, 'day') : value
+  }
+  const breakTime = bh.breakStartTime && bh.breakEndTime
+    ? { start: onBusinessDay(bh.breakStartTime), end: onBusinessDay(bh.breakEndTime) } : null
   return { start, end, breakTime }
+}
+
+/** 지금 영업 중인지 — 어제 시작해 새벽에 끝나는 구간과 브레이크타임까지 반영 */
+export function isStoreOpenAt(store: StoreRow, at: dayjs.Dayjs) {
+  return [at.subtract(1, 'day'), at].some((d) => {
+    const w = openingWindow(store, d.format('YYYY-MM-DD'))
+    if (!w || at.isBefore(w.start) || !at.isBefore(w.end)) return false
+    return !(w.breakTime && !at.isBefore(w.breakTime.start) && at.isBefore(w.breakTime.end))
+  })
 }
 
 const overlaps = (aStart: dayjs.Dayjs, aEnd: dayjs.Dayjs, bStart: dayjs.Dayjs, bEnd: dayjs.Dayjs) =>
@@ -58,7 +77,9 @@ const overlaps = (aStart: dayjs.Dayjs, aEnd: dayjs.Dayjs, bStart: dayjs.Dayjs, b
 function occupiedTableIds(storeId: number, start: dayjs.Dayjs, end: dayjs.Dayjs, excludeReservationId?: number) {
   const ids = new Set<number>()
   db.reservations.forEach((r) => {
-    if (r.storeId !== storeId || r.status !== 'CONFIRMED' || r.tableId == null) return
+    if (r.storeId !== storeId || r.tableId == null) return
+    const holding = r.status === 'PENDING_PAYMENT' && r.holdExpiresAt && dayjs(r.holdExpiresAt).isAfter(now())
+    if (r.status !== 'CONFIRMED' && !holding) return
     if (r.reservationId === excludeReservationId) return
     if (overlaps(start, end, dayjs(r.reservationStartAt), dayjs(r.reservationEndAt))) ids.add(r.tableId)
   })
@@ -84,38 +105,48 @@ export function validateBookable(store: StoreRow, startAt: dayjs.Dayjs): Bookabl
   const current = now()
   if (startAt.isAfter(current.startOf('day').add(store.policy.bookingOpenDays + 1, 'day'))) return 'BOOKING_NOT_OPEN_YET'
   if (startAt.subtract(store.policy.bookingDeadlineMinutes, 'minute').isBefore(current)) return 'BOOKING_DEADLINE_PASSED'
-  const window = openingWindow(store, startAt.format('YYYY-MM-DD'))
   const end = startAt.add(store.policy.reservationDurationMinutes, 'minute')
-  if (!window || startAt.isBefore(window.start) || end.isAfter(window.end)) return 'OUTSIDE_BUSINESS_HOURS'
-  if (window.breakTime && startAt.isBefore(window.breakTime.end) && !startAt.isBefore(window.breakTime.start)) {
-    return 'OUTSIDE_BUSINESS_HOURS'
-  }
-  return null
+  const windows = [openingWindow(store, startAt.subtract(1, 'day').format('YYYY-MM-DD')), openingWindow(store, startAt.format('YYYY-MM-DD'))]
+  return windows.some((window) => window && !startAt.isBefore(window.start) && !end.isAfter(window.end)
+    && (!window.breakTime || !overlaps(startAt, end, window.breakTime.start, window.breakTime.end)))
+    ? null : 'OUTSIDE_BUSINESS_HOURS'
 }
 
 /** GET /availability — 날짜의 예약 슬롯과 잔여 테이블 수 */
 export function availability(store: StoreRow, date: string, partySize: number) {
-  const window = openingWindow(store, date)
   const slots: { reservationStartAt: string; availableTableCount: number; available: boolean }[] = []
-  if (!window) return slots
+  const dayStart = dayjs(date).startOf('day')
+  const dayEnd = dayStart.add(1, 'day')
+  const windows = [openingWindow(store, dayStart.subtract(1, 'day').format('YYYY-MM-DD')), openingWindow(store, date)]
   const step = store.policy.reservationSlotMinutes
-  for (let t = window.start; !t.add(store.policy.reservationDurationMinutes, 'minute').isAfter(window.end); t = t.add(step, 'minute')) {
-    if (window.breakTime && !t.isBefore(window.breakTime.start) && t.isBefore(window.breakTime.end)) continue
-    const bookable = validateBookable(store, t) === null
-    const count = bookable ? freeTables(store, t, partySize).length : 0
-    slots.push({ reservationStartAt: toIso(t), availableTableCount: count, available: bookable && count > 0 })
+  for (const window of windows) {
+    if (!window) continue
+    let first = window.start.isBefore(dayStart) ? dayStart : window.start
+    const remainder = (first.hour() * 60 + first.minute()) % step
+    if (remainder) first = first.add(step - remainder, 'minute')
+    for (let t = first; t.isBefore(dayEnd) && !t.add(store.policy.reservationDurationMinutes, 'minute').isAfter(window.end); t = t.add(step, 'minute')) {
+      if (validateBookable(store, t)) continue
+      const count = freeTables(store, t, partySize).length
+      slots.push({ reservationStartAt: toIso(t), availableTableCount: count, available: count > 0 })
+    }
   }
-  return slots
+  return [...new Map(slots.map((slot) => [slot.reservationStartAt, slot])).values()]
+    .sort((a, b) => a.reservationStartAt.localeCompare(b.reservationStartAt))
 }
 
 /* ------------------------------------------------------------------ */
 /* 웨이팅                                                               */
 /* ------------------------------------------------------------------ */
 
-export const activeQueue = (storeId: number) =>
-  db.waitings.filter((w) => w.storeId === storeId && ACTIVE_WAITING_STATUSES.includes(w.status)).sort((a, b) => a.waitNumber - b.waitNumber)
+/** 대기 순서 — 순번 연기로 바뀐 queueOrder 우선, 없으면 접수번호 */
+export const queueKey = (w: WaitingRow) => w.queueOrder ?? w.waitNumber
 
-export const teamsAhead = (w: WaitingRow) => activeQueue(w.storeId).filter((x) => x.waitNumber < w.waitNumber).length
+export const activeQueue = (storeId: number) =>
+  db.waitings
+    .filter((w) => w.storeId === storeId && ACTIVE_WAITING_STATUSES.includes(w.status))
+    .sort((a, b) => queueKey(a) - queueKey(b) || a.waitNumber - b.waitNumber)
+
+export const teamsAhead = (w: WaitingRow) => Math.max(0, activeQueue(w.storeId).findIndex((x) => x.waitingId === w.waitingId))
 
 /* ------------------------------------------------------------------ */
 /* 알림 (+ SSE 전송)                                                     */
@@ -141,6 +172,20 @@ export function notify(
   payload: NotificationMessage['payload'] = null,
 ) {
   const event: NotificationMessage = { eventId: crypto.randomUUID(), type, targetId, message, payload, occurredAt: localNow() }
+  // 알림함 저장 — 접속 여부, 알림 설정과 상관없이 (백엔드 NotificationInboxRecorder). 순번 변경은 저장 안 함
+  if (type !== 'WAITING_CHANGED' && type !== 'WAITING_POSITION_CHANGED') {
+    db.notifications.push({
+      id: nextId('notification'),
+      memberId,
+      type,
+      targetId,
+      message,
+      readAt: null,
+      deletedAt: null,
+      createdAt: now().format('YYYY-MM-DDTHH:mm:ssZ'),
+    })
+    persist()
+  }
   listeners.get(memberId)?.forEach((fn) => fn(event))
 }
 
@@ -244,8 +289,13 @@ export function advanceDemoQueues() {
     }
     // 앞 팀 처리: 대기 → 호출 → 착석 순으로 한 단계씩
     if (dayjs().diff(dayjs(head.updatedAt), 'millisecond') < DEMO_STEP_MS) return
-    head.status = head.status === 'WAITING' ? 'CALLED' : 'SEATED'
-    head.updatedAt = nowIso()
+    if (head.status === 'WAITING') {
+      // 호출 시각·제한시각이 있어야 점주 화면의 남은 시간이 보임
+      callWaiting(head)
+    } else {
+      head.status = 'SEATED'
+      head.updatedAt = nowIso()
+    }
     changed = true
     queueChanged(storeId)
   })
@@ -255,15 +305,17 @@ export function advanceDemoQueues() {
 export function callWaiting(w: WaitingRow) {
   const store = findStore(w.storeId)!
   const current = now()
+  w.callCount = (w.callCount ?? (w.calledAt ? 1 : 0)) + 1
   w.status = 'CALLED'
   w.calledAt = toIso(current)
   w.callExpiresAt = toIso(current.add(store.waitingSettings.arrivalLimitMinutes, 'minute'))
+  w.respondedAt = null
   w.updatedAt = w.calledAt
   notify(
     w.memberId,
     'WAITING_CALLED',
     w.waitingId,
-    `${store.name} 입장 차례예요. ${store.waitingSettings.arrivalLimitMinutes}분 안에 도착을 알려주세요`,
+    `${store.name} 입장 차례예요. ${store.waitingSettings.arrivalLimitMinutes}분 안에 매장에 와주세요`,
     { status: w.status, waitNumber: w.waitNumber, storeName: store.name, calledAt: w.calledAt, expiresAt: w.callExpiresAt },
   )
   queueChanged(w.storeId)
@@ -280,16 +332,26 @@ export const toStore = (row: StoreRow): Store => ({
   categoryName: STORE_CATEGORY_LABEL[row.category],
   address: row.address,
   waitingAvailable: row.waitingAvailable && row.waitingSettings.open,
+  imageUrl: row.imageUrl ?? null,
 })
 
 export const toStoreDetail = (row: StoreRow): StoreDetail => ({
   ...toStore(row),
+  reservationEnabled: row.ownerId != null,
   description: row.description ?? null,
   phone: row.phone ?? null,
-  imageUrl: row.imageUrl ?? null,
   businessHours: row.businessHours,
   menus: db.menus.filter((m) => m.storeId === row.id).map(({ storeId: _s, ...menu }) => menu),
+  ...coordsOf(row),
 })
+
+/** 공공데이터 목 매장은 행에 좌표가 있고, 시드 매장은 SEED_STORE_COORDS 에서 찾는다 */
+function coordsOf(row: StoreRow): { latitude: number | null; longitude: number | null } {
+  const located = row as StoreRow & { latitude?: number; longitude?: number }
+  if (located.latitude != null && located.longitude != null) return { latitude: located.latitude, longitude: located.longitude }
+  const seed = SEED_STORE_COORDS[row.id]
+  return { latitude: seed?.[0] ?? null, longitude: seed?.[1] ?? null }
+}
 
 export function toReservation(r: ReservationRow): Reservation {
   return {
@@ -347,8 +409,11 @@ export function toWaiting(w: WaitingRow): Waiting {
     teamsAhead: ahead,
     partyCount: w.partyCount,
     status: w.status,
-    calledAt: w.calledAt,
-    expiresAt: w.callExpiresAt,
+    calledAt: active ? w.calledAt : null,
+    expiresAt: active ? w.callExpiresAt : null,
+    respondedAt: active ? w.respondedAt ?? null : null,
+    arrivalIntent: active && w.respondedAt ? 'COMING' : null,
+    endReason: active ? null : w.endReason ?? null,
   }
 }
 
@@ -374,6 +439,7 @@ export const toWaitingTermination = (w: WaitingRow): WaitingTermination => ({
 /** GET /api/owner/stores/{storeId}/waitings — OwnerWaitingResponse */
 export function toOwnerWaiting(w: WaitingRow): OwnerWaiting {
   const member = findMember(w.memberId)
+  const noticeFailed = w.status === 'CALLED' && !!w.callNoticeFailed
   return {
     id: w.waitingId,
     storeId: w.storeId,
@@ -389,7 +455,9 @@ export function toOwnerWaiting(w: WaitingRow): OwnerWaiting {
     calledAt: w.calledAt,
     callExpiresAt: w.callExpiresAt,
     respondedAt: w.respondedAt ?? null,
-    arrivalIntent: w.status === 'CONFIRMED' ? 'COMING' : null,
+    arrivalIntent: w.respondedAt ? 'COMING' : null,
+    callNoticeFailed: noticeFailed,
+    customerPhone: noticeFailed ? (member?.phone ?? null) : null,
   }
 }
 
@@ -408,6 +476,7 @@ export function reservationHistoryItem(r: ReservationRow): HistoryItem {
     waitingDate: null,
     waitNumber: null,
     requestedAt: r.requestedAt,
+    endReason: null,
   }
 }
 
@@ -425,6 +494,7 @@ export function waitingHistoryItem(w: WaitingRow): HistoryItem {
     waitingDate: dayjs(w.createdAt).format('YYYY-MM-DD'),
     waitNumber: w.waitNumber,
     requestedAt: w.createdAt,
+    endReason: ACTIVE_WAITING_STATUSES.includes(w.status) ? null : w.endReason ?? null,
   }
 }
 

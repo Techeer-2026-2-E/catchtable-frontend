@@ -1,5 +1,5 @@
 import { Suspense } from 'react'
-import { Navigate, Outlet, useLocation } from 'react-router'
+import { Navigate, Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useAuthStore } from '@/features/auth'
 import { ROUTES } from '@/shared/config'
 import { ToastViewport } from '@/shared/ui'
@@ -8,7 +8,7 @@ import styles from './Layout.module.css'
 import { PageFallback } from './PageFallback'
 
 /** 하단 탭바를 보여줄 탭 메인 화면 */
-const TAB_ROUTES: string[] = [ROUTES.HOME, ROUTES.SEARCH, ROUTES.MY_DINING, ROUTES.MYPAGE, ROUTES.NOTIFICATIONS]
+const TAB_ROUTES: string[] = [ROUTES.HOME, ROUTES.STORE_MAP, ROUTES.MY_DINING, ROUTES.MYPAGE]
 
 /** 고객용 공통 레이아웃 — 414 폭 모바일 프레임 + 하단 탭바 */
 export function RootLayout() {
@@ -28,6 +28,8 @@ export function RootLayout() {
       </Suspense>
       {showNav && <BottomNav />}
       <ToastViewport />
+      {/* 새 화면은 맨 위에서 시작, 뒤로 오면 보던 위치로 */}
+      <ScrollRestoration />
     </div>
   )
 }

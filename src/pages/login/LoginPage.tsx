@@ -1,5 +1,6 @@
 import { useNavigate } from 'react-router'
 import { StartAsButtons, useAuthStore } from '@/features/auth'
+import { requestNotificationPermission, syncWebPush } from '@/features/notification'
 import { ROUTES } from '@/shared/config'
 import { Page, TopBar } from '@/shared/ui'
 import styles from './AuthPage.module.css'
@@ -11,6 +12,15 @@ import styles from './AuthPage.module.css'
 export function LoginPage() {
   const navigate = useNavigate()
   const member = useAuthStore((s) => s.member)
+
+  // 고객으로 시작할 때 웹 푸시 알림 권한을 묻는다 (클릭 안에서만 물을 수 있음)
+  // 허용하면 바로 구독 — 로그인보다 먼저 끝나 실패해도 로그인 뒤 RealtimeNotifications 가 다시 맞춘다
+  const onPick = (who: 'customer' | 'owner') => {
+    if (who !== 'customer') return
+    void requestNotificationPermission().then((granted) => {
+      if (granted && useAuthStore.getState().member?.userType === 'CUSTOMER') syncWebPush().catch(() => undefined)
+    })
+  }
 
   return (
     <Page>
@@ -30,7 +40,7 @@ export function LoginPage() {
           </p>
         )}
         <div className={styles.actions}>
-          <StartAsButtons />
+          <StartAsButtons onPick={onPick} />
         </div>
       </div>
     </Page>
