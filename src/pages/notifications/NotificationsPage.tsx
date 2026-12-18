@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { BellOff, BellRing, CalendarCheck, CalendarClock, CalendarX, TimerOff, UserX, X } from 'lucide-react'
+import { Bell, BellOff, BellRing, CalendarCheck, CalendarClock, CalendarX, Ticket, TimerOff, UserX, X } from 'lucide-react'
 import { useNavigate } from 'react-router'
 import { NOTIFICATION_TITLE, type InboxNotification, type InboxNotificationType } from '@/entities'
 import { useDeleteNotification, useMarkNotificationsRead, useNotificationInbox } from '@/features/notification'
@@ -13,10 +13,14 @@ const ICON: Record<InboxNotificationType, ReactNode> = {
   WAITING_CALLED: <BellRing aria-hidden />,
   WAITING_EXPIRED: <TimerOff aria-hidden />,
   WAITING_CANCELED: <UserX aria-hidden />,
+  WAITING_REGISTERED: <Ticket aria-hidden />,
   RESERVATION_CONFIRMED: <CalendarCheck aria-hidden />,
   RESERVATION_CANCELED: <CalendarX aria-hidden />,
   RESERVATION_CHANGED: <CalendarClock aria-hidden />,
 }
+
+/** 서버가 먼저 새 종류를 보내도 깨지지 않게 모르는 종류는 '알림' */
+const titleOf = (n: InboxNotification) => NOTIFICATION_TITLE[n.type] ?? '알림'
 
 /** 알림 종류에 따라 이동할 화면 — targetId 는 예약 id 또는 웨이팅 id */
 const linkOf = (n: InboxNotification) => (n.type.startsWith('WAITING') ? paths.waiting(n.targetId) : paths.reservationDetail(n.targetId))
@@ -72,17 +76,17 @@ export function NotificationsPage() {
   const renderItem = (n: InboxNotification, isNew: boolean) => (
     <li key={n.id} className={cn(styles.item, isNew && styles.unread)}>
       <button type="button" className={styles.open} onClick={() => navigate(linkOf(n))}>
-        <span className={cn(styles.icon, n.type === 'WAITING_CALLED' && styles.urgent)}>{ICON[n.type]}</span>
+        <span className={cn(styles.icon, n.type === 'WAITING_CALLED' && styles.urgent)}>{ICON[n.type] ?? <Bell aria-hidden />}</span>
         <span className={styles.body}>
           <span className={styles.titleRow}>
-            <span className={cn(isNew ? 't-body-14-strong' : 't-body-14 text-secondary', styles.title)}>{NOTIFICATION_TITLE[n.type]}</span>
+            <span className={cn(isNew ? 't-body-14-strong' : 't-body-14 text-secondary', styles.title)}>{titleOf(n)}</span>
             {isNew && <span className={styles.dot} aria-label="새 알림" />}
             <span className="t-caption-12 text-tertiary">{dayjs(n.createdAt).fromNow()}</span>
           </span>
           <span className={cn('t-caption-13', isNew ? 'text-secondary' : 'text-tertiary')}>{n.message}</span>
         </span>
       </button>
-      <button type="button" className={styles.remove} aria-label={`${NOTIFICATION_TITLE[n.type]} 알림 삭제`} onClick={() => onDelete(n)}>
+      <button type="button" className={styles.remove} aria-label={`${titleOf(n)} 알림 삭제`} onClick={() => onDelete(n)}>
         <X aria-hidden />
       </button>
     </li>

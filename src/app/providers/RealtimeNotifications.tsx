@@ -16,6 +16,7 @@ export function RealtimeNotifications() {
   const queryClient = useQueryClient()
 
   // 이용 내역(GET /api/user/reservations?type=…)은 예약·웨이팅을 함께 보여주므로 두 쪽을 모두 갱신
+  // 웨이팅 쪽에는 열려 있는 대기표도 들어 있어, WAITING_REGISTERED 가 오면 대기표 화면이 다시 조회해 번호 화면으로 넘어간다
   // 알림함과 빨간 점도 새 알림이 저장됐을 수 있어 함께 갱신
   const refreshAll = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: waitingKeys.all })
