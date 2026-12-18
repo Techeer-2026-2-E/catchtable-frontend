@@ -13,6 +13,7 @@ const EVENT_TYPES: NotificationType[] = [
   'WAITING_EXPIRED',
   'WAITING_CANCELED',
   'WAITING_POSITION_CHANGED',
+  'WAITING_REGISTERED',
 ]
 
 /** 이번 접속에서 처리한 이벤트 id — 재연결이나 화면 재마운트에도 유지 */
