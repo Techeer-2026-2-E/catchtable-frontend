@@ -41,23 +41,22 @@ self.addEventListener('push', (event) => {
   if (!data) return
   event.waitUntil(
     (async () => {
-      // staged: 탭이 SSE 로 3초 안에 확인하지 않아 온 푸시 — 보이는 탭이 있어도 띄운다
+      // staged: SSE 로 확인되지 않아 온 푸시(N3 서버는 모든 푸시) — 보이는 탭이 있어도 띄운다
       // 그 밖: 보이는 탭이 있으면 그 탭이 SSE 로 같은 알림을 토스트로 보여준다
       // Safari 는 알림 없는 푸시가 반복되면 구독을 끊을 수 있어 항상 띄운다
       const tabs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const visible = tabs.some((tab) => tab.visibilityState === 'visible')
       const ua = self.navigator.userAgent
       const safari = /Safari/.test(ua) && !/Chrome|Chromium|Edg/.test(ua)
-      if (data.staged === true || !visible || safari) {
-        // tag 는 SSE eventId(알림함 id 또는 UUID)와 같아 같은 알림이 두 번 쌓이지 않는다
-        await self.registration.showNotification(data.title || '알림', {
-          body: data.body,
-          tag: data.tag,
-          icon: '/favicon.svg',
-          data,
-        })
-      }
-      // 띄우지 않은 경우도 받았으니 확인 (알림톡으로 넘어가지 않게)
+      if (data.staged !== true && visible && !safari) return
+      // tag 는 SSE eventId(알림함 id 또는 UUID)와 같아 같은 알림이 두 번 쌓이지 않는다
+      await self.registration.showNotification(data.title || '알림', {
+        body: data.body,
+        tag: data.tag,
+        icon: '/favicon.svg',
+        data,
+      })
+      // 실제로 띄웠을 때만 확인 — 띄우지 않은 알림은 보이는 탭이 SSE 로 받아 확인한다
       await ack(data)
     })(),
   )
