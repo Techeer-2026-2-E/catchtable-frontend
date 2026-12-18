@@ -19,7 +19,7 @@ const EVENT_TYPES: NotificationType[] = [
 /** 이번 접속에서 처리한 이벤트 id — 재연결이나 화면 재마운트에도 유지 */
 const handledEvents = createSeenIds()
 
-/** 회원별 마지막으로 받은 고객 알림 id — 새 EventSource 를 열 때 lastEventId 로 넘겨 놓친 알림을 다시 받는다 */
+/** 회원별 마지막으로 받은 고객 알림 id 또는 connect id — 새 EventSource 를 열 때 lastEventId 로 넘겨 놓친 알림을 다시 받는다 */
 const lastEventIds = new Map<number, string>()
 
 /** 고객 알림 id 는 알림함 id(숫자 문자열). 이전 서버·스위치를 끈 서버의 UUID 는 확인·재전송 대상이 아니다 */
@@ -57,7 +57,13 @@ export function useNotificationStream(
         /* 알 수 없는 형식 — 무시 */
       }
     }
-    const connected = () => onConnect?.()
+    const connected = (event: Event) => {
+      // 재전송을 켠 서버는 connect 에 기준 id 를 붙인다 (알림이 없으면 0) — 알림을 받은 적 없는 회원도 기준이 생긴다.
+      // 알림 id 가 아니므로 확인·중복 거르기에는 쓰지 않는다
+      const id = (event as MessageEvent).lastEventId
+      if (/^\d+$/.test(id ?? '')) lastEventIds.set(memberId, id)
+      onConnect?.()
+    }
     EVENT_TYPES.forEach((type) => source.addEventListener(type, handle))
     source.addEventListener('connect', connected)
     // EventSource 는 끊기면 자동 재연결
