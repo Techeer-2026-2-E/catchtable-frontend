@@ -21,7 +21,10 @@ class FakeEventSource {
   close() {}
   emit(type: string, eventId: string) {
     const data = JSON.stringify({ eventId, type, targetId: 1, message: 'm', payload: null, occurredAt: '2026-12-18T12:00:00' })
-    this.listeners.get(type)?.(new MessageEvent(type, { data }))
+    this.listeners.get(type)?.(new MessageEvent(type, { data, lastEventId: eventId }))
+  }
+  connect(lastEventId = '') {
+    this.listeners.get('connect')?.(new MessageEvent('connect', { data: 'connected', lastEventId }))
   }
 }
 
@@ -64,6 +67,27 @@ describe('SSE 수신 확인 (N3)', () => {
     FakeEventSource.last.emit('RESERVATION_CHANGED', '205')
     FakeEventSource.last.emit('RESERVATION_CHANGED', '206')
     expect(onMessage.mock.calls.map(([m]) => m.eventId)).toEqual(['206'])
+  })
+
+  it('connect 의 id 도 기준으로 저장해 0 까지 lastEventId 로 넘기고, 확인·중복 거르기에는 쓰지 않는다', () => {
+    const onConnect = vi.fn()
+    const onMessage = vi.fn()
+    const first = renderHook(() => useNotificationStream(13, onMessage, onConnect))
+    FakeEventSource.last.connect('0')
+    expect(onConnect).toHaveBeenCalledOnce()
+    first.unmount()
+    const second = renderHook(() => useNotificationStream(13, onMessage))
+    expect(FakeEventSource.last.url).toMatch(/memberId=13&lastEventId=0$/)
+    // 재전송을 끈 서버의 connect (id 없음) 는 저장값을 지우지 않는다
+    FakeEventSource.last.connect()
+    FakeEventSource.last.connect('300')
+    // connect id 300 과 같은 알림 id 가 와도 처리한다
+    FakeEventSource.last.emit('WAITING_CALLED', '300')
+    second.unmount()
+    renderHook(() => useNotificationStream(13))
+    expect(FakeEventSource.last.url).toMatch(/lastEventId=300$/)
+    expect(ack.mock.calls).toEqual([['300', 'SSE']])
+    expect(onMessage.mock.calls.map(([m]) => m.eventId)).toEqual(['300'])
   })
 })
 
