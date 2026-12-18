@@ -46,6 +46,7 @@ describe('웹 푸시 구독', () => {
 
   it('구독이 없으면 새로 구독하고 PUT 한다', async () => {
     await syncWebPush()
+    expect(navigator.serviceWorker.register).toHaveBeenCalledWith('/sw.js?apiBase=%2Fapi')
     expect(pushManager.subscribe).toHaveBeenCalledWith(expect.objectContaining({ userVisibleOnly: true }))
     expect(pushApi.subscribe).toHaveBeenCalledWith({ endpoint: 'https://fcm.googleapis.com/new', keys: { p256dh: 'p', auth: 'a' } })
   })

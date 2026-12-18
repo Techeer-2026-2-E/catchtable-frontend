@@ -18,6 +18,12 @@ const EVENT_TYPES: NotificationType[] = [
 /** 이번 접속에서 처리한 이벤트 id — 재연결이나 화면 재마운트에도 유지 */
 const handledEvents = createSeenIds()
 
+/** 회원별 마지막 고객 알림 id — 새 EventSource 를 열 때 lastEventId 로 넘겨 놓친 알림을 다시 받는다 */
+const lastEventIds = new Map<number, string>()
+
+/** 고객 알림 id 는 알림함 id(숫자 문자열). 이전 서버·스위치를 끈 서버의 UUID 는 확인·재전송 대상이 아니다 */
+const isInboxId = (eventId: string | undefined): eventId is string => !!eventId && /^\d+$/.test(eventId)
+
 /**
  * 실시간 알림(SSE) 구독 — 로그인한 동안 한 번만 연결
  * 알림이 오면 이번 접속 알림 목록에 쌓고 onMessage 로 넘겨 다른 화면 데이터도 갱신하게 함
@@ -30,11 +36,17 @@ export function useNotificationStream(
 ) {
   useEffect(() => {
     if (memberId == null || typeof EventSource === 'undefined') return
-    const source = new EventSource(notificationApi.subscribeUrl(memberId))
+    const source = new EventSource(notificationApi.subscribeUrl(memberId, lastEventIds.get(memberId)))
 
     const handle = (event: Event) => {
       try {
         const message = JSON.parse((event as MessageEvent<string>).data) as NotificationMessage
+        if (message.type !== 'WAITING_POSITION_CHANGED' && isInboxId(message.eventId)) {
+          // 보이는 화면에서 받았을 때만 확인 — 숨은 탭은 확인하지 않아야 서버가 웹 푸시로 OS 알림을 띄운다
+          if (document.visibilityState === 'visible') notificationApi.ack(message.eventId, 'SSE').catch(() => undefined)
+          const last = lastEventIds.get(memberId)
+          if (!last || Number(message.eventId) > Number(last)) lastEventIds.set(memberId, message.eventId)
+        }
         // 서버가 같은 알림을 같은 eventId 로 한 번 더 보낼 수 있어 이미 처리한 건 무시 (토스트, 목록, 화면 갱신 모두)
         if (message.eventId && !handledEvents.add(message.eventId)) return
         useLiveNotificationStore.getState().push(message)
