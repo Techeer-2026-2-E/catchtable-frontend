@@ -120,10 +120,17 @@ describe('서비스 워커 푸시 (N3)', () => {
     })
   })
 
-  it('staged 가 아니면 기존 규칙 — 보이는 탭이 있으면 띄우지 않지만 받은 것은 확인한다', async () => {
+  it('staged 가 아니면 기존 규칙 — 보이는 탭이 있으면 띄우지 않고 확인도 보내지 않는다', async () => {
     const sw = loadServiceWorker({ visible: true })
     await sw.push(base)
     expect(sw.show).not.toHaveBeenCalled()
+    expect(sw.fetch).not.toHaveBeenCalled()
+  })
+
+  it('staged 가 아니어도 보이는 탭이 없으면 띄우고 확인한다', async () => {
+    const sw = loadServiceWorker({ visible: false })
+    await sw.push(base)
+    expect(sw.show).toHaveBeenCalledTimes(1)
     expect(sw.fetch).toHaveBeenCalledTimes(1)
   })
 
