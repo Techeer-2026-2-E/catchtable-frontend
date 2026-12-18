@@ -171,11 +171,14 @@ export function notify(
   message: string,
   payload: NotificationMessage['payload'] = null,
 ) {
-  const event: NotificationMessage = { eventId: crypto.randomUUID(), type, targetId, message, payload, occurredAt: localNow() }
+  // 알림함에 저장하는 고객 알림은 eventId = 알림함 id 문자열 (백엔드 N2), 그 밖(순번 변경)은 UUID
+  let eventId: string = crypto.randomUUID()
   // 알림함 저장 — 접속 여부, 알림 설정과 상관없이 (백엔드 NotificationInboxRecorder). 순번 변경은 저장 안 함
   if (type !== 'WAITING_CHANGED' && type !== 'WAITING_POSITION_CHANGED') {
+    const id = nextId('notification')
+    eventId = String(id)
     db.notifications.push({
-      id: nextId('notification'),
+      id,
       memberId,
       type,
       targetId,
@@ -186,6 +189,7 @@ export function notify(
     })
     persist()
   }
+  const event: NotificationMessage = { eventId, type, targetId, message, payload, occurredAt: localNow() }
   listeners.get(memberId)?.forEach((fn) => fn(event))
 }
 

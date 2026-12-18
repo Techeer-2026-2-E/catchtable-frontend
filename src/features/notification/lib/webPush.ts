@@ -61,7 +61,8 @@ export async function syncWebPush() {
   const { enabled, publicKey } = await pushApi.getVapidKey()
   if (!enabled || !publicKey) return
 
-  const registration = await navigator.serviceWorker.register(SW_URL)
+  // 서비스 워커는 Vite 환경변수를 못 읽어 수신 확인 API 주소를 쿼리로 넘긴다
+  const registration = await navigator.serviceWorker.register(`${SW_URL}?apiBase=${encodeURIComponent(env.apiBaseUrl)}`)
   await navigator.serviceWorker.ready
   const key = base64UrlToBytes(publicKey)
 
