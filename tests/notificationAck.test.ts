@@ -50,12 +50,20 @@ describe('SSE 수신 확인 (N3)', () => {
   it('다시 연결할 때 마지막 고객 알림 id 를 lastEventId 로 넘긴다', () => {
     const first = renderHook(() => useNotificationStream(12))
     expect(FakeEventSource.last.url).not.toContain('lastEventId')
+    // 실시간 205 가 재전송 묶음(203, 204)보다 먼저 온 경우 — 묶음 도중에 끊겨도 204 뒤부터 다시 받는다
     FakeEventSource.last.emit('RESERVATION_CHANGED', '205')
-    FakeEventSource.last.emit('RESERVATION_CANCELED', '203') // 늦게 온 재전송 — 더 작은 id 로 되돌리지 않는다
+    FakeEventSource.last.emit('RESERVATION_CANCELED', '203')
     FakeEventSource.last.emit('WAITING_POSITION_CHANGED', '999')
     first.unmount()
-    renderHook(() => useNotificationStream(12))
-    expect(FakeEventSource.last.url).toMatch(/memberId=12&lastEventId=205$/)
+    const second = renderHook(() => useNotificationStream(12))
+    expect(FakeEventSource.last.url).toMatch(/memberId=12&lastEventId=203$/)
+    // 다시 온 205 는 화면에 두 번 처리하지 않는다
+    const onMessage = vi.fn()
+    second.unmount()
+    renderHook(() => useNotificationStream(12, onMessage))
+    FakeEventSource.last.emit('RESERVATION_CHANGED', '205')
+    FakeEventSource.last.emit('RESERVATION_CHANGED', '206')
+    expect(onMessage.mock.calls.map(([m]) => m.eventId)).toEqual(['206'])
   })
 })
 

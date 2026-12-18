@@ -19,7 +19,7 @@ const EVENT_TYPES: NotificationType[] = [
 /** 이번 접속에서 처리한 이벤트 id — 재연결이나 화면 재마운트에도 유지 */
 const handledEvents = createSeenIds()
 
-/** 회원별 마지막 고객 알림 id — 새 EventSource 를 열 때 lastEventId 로 넘겨 놓친 알림을 다시 받는다 */
+/** 회원별 마지막으로 받은 고객 알림 id — 새 EventSource 를 열 때 lastEventId 로 넘겨 놓친 알림을 다시 받는다 */
 const lastEventIds = new Map<number, string>()
 
 /** 고객 알림 id 는 알림함 id(숫자 문자열). 이전 서버·스위치를 끈 서버의 UUID 는 확인·재전송 대상이 아니다 */
@@ -45,8 +45,9 @@ export function useNotificationStream(
         if (message.type !== 'WAITING_POSITION_CHANGED' && isInboxId(message.eventId)) {
           // 보이는 화면에서 받았을 때만 확인 — 숨은 탭은 확인하지 않아야 서버가 웹 푸시로 OS 알림을 띄운다
           if (document.visibilityState === 'visible') notificationApi.ack(message.eventId, 'SSE').catch(() => undefined)
-          const last = lastEventIds.get(memberId)
-          if (!last || Number(message.eventId) > Number(last)) lastEventIds.set(memberId, message.eventId)
+          // 최댓값이 아니라 마지막으로 받은 id (브라우저 Last-Event-ID 와 같음) — 실시간이 재전송 묶음보다 먼저 와도
+          // 그 뒤 재전송을 받기 전에 다시 연결하면 빠뜨리지 않는다. 다시 온 알림은 handledEvents 가 거른다
+          lastEventIds.set(memberId, message.eventId)
         }
         // 서버가 같은 알림을 같은 eventId 로 한 번 더 보낼 수 있어 이미 처리한 건 무시 (토스트, 목록, 화면 갱신 모두)
         if (message.eventId && !handledEvents.add(message.eventId)) return
