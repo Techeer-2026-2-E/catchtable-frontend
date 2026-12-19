@@ -2,7 +2,7 @@ import { http, HttpResponse } from 'msw'
 import { ACTIVE_WAITING_STATUSES, type WaitingReceipt } from '@/entities'
 import { dayjs } from '@/shared/lib/dayjs'
 import { db, nextId, type WaitingRow } from '../db'
-import { endWaiting, findStore, isStoreOpenAt, nowIso, queueChanged, toWaiting, toWaitingRegistration, toWaitingTermination } from '../logic'
+import { endWaiting, findStore, isStoreOpenAt, notify, nowIso, queueChanged, toWaiting, toWaitingRegistration, toWaitingTermination } from '../logic'
 import { API, badRequest, before, body, conflict, memberIdOf, notFound, saved, unauthorized } from '../utils'
 
 const waitingNotFound = () => notFound('WAITING_NOT_FOUND', '웨이팅을 찾을 수 없습니다.')
@@ -110,8 +110,20 @@ function receiptResponse(r: ReceiptRow, status: number) {
 function advance(r: ReceiptRow) {
   if (r.status === 'PENDING') r.status = 'PROCESSING'
   else if (r.status === 'PROCESSING') {
-    r.waitingId = createWaitingRow(r.storeId, r.memberId, r.partyCount).waitingId
+    const w = createWaitingRow(r.storeId, r.memberId, r.partyCount)
+    r.waitingId = w.waitingId
     r.status = 'REGISTERED'
+    // 백엔드 W1 — 대기표로 발급되면 고객 알림 (201 즉시 발급은 보내지 않음)
+    const storeName = findStore(r.storeId)?.name ?? ''
+    notify(r.memberId, 'WAITING_REGISTERED', w.waitingId, `${storeName} 웨이팅 ${w.waitNumber}번이 발급되었습니다.`, {
+      status: 'REGISTERED',
+      receiptId: r.receiptId,
+      waitingId: w.waitingId,
+      waitNumber: w.waitNumber,
+      storeId: r.storeId,
+      storeName,
+      waitingDate: r.receivedDate,
+    })
   } else if (r.status === 'CANCEL_REQUESTED') {
     r.status = 'WITHDRAWN'
     r.cancelOutcome = 'WITHDRAWN'

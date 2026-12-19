@@ -1,8 +1,9 @@
 import { getResponse } from 'msw'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { WaitingReceipt } from '@/entities'
+import type { NotificationMessage, WaitingReceipt } from '@/entities'
 import { resetDb } from '@/mocks/db'
 import { RECEIPT_STORE_IDS, waitingHandlers } from '@/mocks/handlers/waitings'
+import { subscribe } from '@/mocks/logic'
 import { waitingIntakeKeyStorage } from '@/shared/lib'
 
 const ME = 1
@@ -42,10 +43,23 @@ describe('웨이팅 대기표 (목)', () => {
     expect(receipt.waitNumber).toBeUndefined()
 
     const path = `/user/waitings/receipts/${receipt.receiptId}`
+    const events: NotificationMessage[] = []
+    const off = subscribe(ME, (m) => events.push(m))
     expect((await json(await call('GET', path))).status).toBe('PROCESSING')
     const done = await call('GET', path)
     expect(done?.headers.get('Retry-After')).toBeNull()
-    expect(await json(done)).toMatchObject({ status: 'REGISTERED', waitingStatus: 'WAITING' })
+    const registered = await json(done)
+    expect(registered).toMatchObject({ status: 'REGISTERED', waitingStatus: 'WAITING' })
+    off()
+    // W1: 대기표로 발급되면 WAITING_REGISTERED (eventId = 알림함 id)
+    const issued = events.filter((m) => m.type === 'WAITING_REGISTERED')
+    expect(issued).toHaveLength(1)
+    expect(issued[0]).toMatchObject({
+      type: 'WAITING_REGISTERED',
+      targetId: registered.waitingId,
+      eventId: expect.stringMatching(/^\d+$/),
+      payload: { status: 'REGISTERED', receiptId: receipt.receiptId, waitingId: registered.waitingId, waitNumber: registered.waitNumber, storeId: STORE },
+    })
   })
 
   it('같은 키로 다시 보내면 같은 표 200, 같은 키로 인원을 바꾸면 409', async () => {

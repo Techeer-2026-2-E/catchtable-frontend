@@ -13,6 +13,8 @@ export type NotificationType =
   | 'WAITING_CHANGED'
   /** 고객용: 내 순번이 바뀜 */
   | 'WAITING_POSITION_CHANGED'
+  /** 대기표(202)로 접수한 웨이팅에 번호가 발급됨 (targetId = 웨이팅 id). 201 즉시 발급은 오지 않음 */
+  | 'WAITING_REGISTERED'
 
 /** WAITING_CALLED payload — WaitingCallPayload */
 export interface WaitingCallPayload {
@@ -31,6 +33,17 @@ export interface WaitingPositionPayload {
   status: WaitingStatus
 }
 
+/** WAITING_REGISTERED payload — 대기표 화면은 receiptId 로 자기 이벤트인지 판단 */
+export interface WaitingRegisteredPayload {
+  status: 'REGISTERED'
+  receiptId: string
+  waitingId: number
+  waitNumber: number
+  storeId: number
+  storeName: string
+  waitingDate: string
+}
+
 /** SSE 로 받는 실시간 알림 — NotificationMessage */
 export interface NotificationMessage {
   eventId: string
@@ -39,7 +52,7 @@ export interface NotificationMessage {
   targetId: number
   message: string
   /** 부가 데이터가 없는 알림은 null */
-  payload: WaitingCallPayload | WaitingPositionPayload | null
+  payload: WaitingCallPayload | WaitingPositionPayload | WaitingRegisteredPayload | null
   /** LocalDateTime (오프셋 없음, 서버 Asia/Seoul 기준) */
   occurredAt: string
 }
@@ -92,4 +105,5 @@ export const NOTIFICATION_TITLE: Record<NotificationType, string> = {
   RESERVATION_CHANGED: '예약이 변경됐어요',
   WAITING_CHANGED: '대기 목록이 바뀌었어요',
   WAITING_POSITION_CHANGED: '대기 순번이 바뀌었어요',
+  WAITING_REGISTERED: '웨이팅 번호 발급',
 }
