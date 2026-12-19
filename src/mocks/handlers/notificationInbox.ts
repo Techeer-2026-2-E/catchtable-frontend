@@ -58,6 +58,15 @@ export const notificationInboxHandlers = [
     return saved(new HttpResponse(null, { status: 204 }))
   }),
 
+  /** 수신 확인 (백엔드 N3) — 여러 번 보내도 204. 없거나 남의 것이면 404 */
+  http.post(`${API}/user/notifications/:notificationId/ack`, async ({ request, params }) => {
+    await before()
+    const memberId = memberIdOf(request)
+    if (!memberId) return unauthorized()
+    if (!mine(memberId).some((n) => n.id === Number(params.notificationId))) return notFound('NOTIFICATION_NOT_FOUND', '알림을 찾을 수 없습니다.')
+    return new HttpResponse(null, { status: 204 })
+  }),
+
   /** 1건 삭제 (soft delete). 없거나 남의 것이거나 이미 지웠으면 404 */
   http.delete(`${API}/user/notifications/:notificationId`, async ({ request, params }) => {
     await before()
